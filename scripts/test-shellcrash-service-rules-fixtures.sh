@@ -38,6 +38,12 @@ run_rules() {
   sh "$repo/scripts/configure-shellcrash-service-rules.sh"
 }
 
+cp "$rules" "$tmp/saved"
+printf '# BEGIN home-edge-routes/v1\n' >>"$rules"
+cp "$rules" "$tmp/owned"
+if run_rules apply >/dev/null 2>&1; then fail "portable ownership overwritten"; fi
+cmp "$tmp/owned" "$rules" || fail "portable overrides changed"
+cp "$tmp/saved" "$rules"
 plan=$(run_rules plan)
 printf '%s\n' "$plan" | grep -q '^service_rules_state=planned$' || fail "plan state missing"
 printf '%s\n' "$plan" | grep -q '^service_profile=openai$' || fail "profile marker missing"

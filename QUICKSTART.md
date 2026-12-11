@@ -124,6 +124,8 @@ fixtures are not field certification for a router, firmware build, provider, or 
 
 ## Automatic management and manual choices
 
+**Already installed and want separate AI routes?** Press **A** in the launcher and choose **4** to inspect. After changing devices or subscriptions, use **2** for preferences and **1** to review each service. Option **5** checks official region lists online. See the [service routing guide](docs/SERVICE_ROUTING.md) for the current source version.
+
 Subscription refresh and route self-heal have separate authority. Refresh validates node changes, preserves the selected nodes, and cancels when those choices change during preparation; it does not decide which node is best for an application. A latency result or an `[AI]` label is not an application-availability guarantee.
 
 Self-heal keeps a healthy current route. When enabled for writes, it may fail over the explicitly managed main selector after a failed probe or an unmet explicit region constraint. Set `HEAL_GROUP` to the **exact writable selector name** to define that boundary; a missing or non-writable named group stops the run. Automatic main-group discovery excludes names containing Chinese `手动` or the English word `Manual`; explicitly naming such a group deliberately authorizes its automation. Nested switching remains off by default, and role policies have their own enable/matching controls. Those opt-ins can still authorize changes outside the automatically discovered main group. Before every switch or compensating rollback, the helper checks the current selection and membership again; a changed plan is cancelled. The controller has no established compare-and-set API, so this check does not eliminate the short read-to-write or same-value ABA race.

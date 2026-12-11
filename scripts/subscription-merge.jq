@@ -30,6 +30,15 @@ require(($newNames|unique|length)==($newNames|length); "ambiguous new aliases") 
   else . end
 )) as $candidate |
 ($candidate["proxy-groups"]|map(.name)) as $groupNames |
+require((($b.rules // []) | all(
+  if type=="string" then (split(",") | last) as $target |
+    (($oldNames|index($target)) == null or ($newNames|index($target)) != null)
+  else true end
+)); "rule target removed; keep current profile and review service routes") |
+require(($candidate["proxy-groups"]|all(. as $g |
+  if (.type=="url-test" or .type=="fallback") and (.proxies|length)==0
+  then ($b["proxy-groups"]|all(.name!=$g.name or (.proxies|length)==0)) else true end
+)); "regional group became empty; keep current profile") |
 require(($candidate["proxy-groups"]|all((.proxies // [])|all(. as $n | (($newNames+$groupNames+["DIRECT","REJECT","PASS"])|index($n))))); "dangling policy reference") |
 require(($candidate["proxy-groups"]|all(.type!="select" or ((.proxies // [])|length)>0)); "empty selectable group") |
 require(($snapshot[0].proxies | to_entries | all(

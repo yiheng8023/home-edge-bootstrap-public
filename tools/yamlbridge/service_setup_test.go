@@ -275,11 +275,19 @@ const setupLegacyGeminiBlock = `# BEGIN home-edge-service:v1:gemini
 
 func setupLegacyGeminiFixture(t *testing.T) map[string][]byte {
 	t.Helper()
+	first := setupLegacyMissingDomain(t, "DOMAIN,geminiweb-pa.clients6.google.com,Edge-gemini")
+	if !bytes.Contains(first["rules.yaml"], []byte(setupLegacyGeminiBlock)) {
+		t.Fatal("fixture does not contain the exact deployed six-rule block")
+	}
+	return first
+}
+
+func setupLegacyMissingDomain(t *testing.T, backend string) map[string][]byte {
+	t.Helper()
 	first, err := buildServiceSetup(setupRequest("gemini", "openai", "anthropic"), []byte(setupFixture), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := "DOMAIN,geminiweb-pa.clients6.google.com,Edge-gemini"
 	runtime, err := setupYAML(first["runtime.yaml"], yaml.MappingNode)
 	if err != nil {
 		t.Fatal(err)
@@ -297,10 +305,28 @@ func setupLegacyGeminiFixture(t *testing.T) map[string][]byte {
 		t.Fatal(err)
 	}
 	first["rules.yaml"] = bytes.Replace(first["rules.yaml"], []byte("  - "+backend+"\n"), nil, 1)
-	if !bytes.Contains(first["rules.yaml"], []byte(setupLegacyGeminiBlock)) {
-		t.Fatal("fixture does not contain the exact deployed six-rule block")
-	}
 	return first
+}
+
+func TestServiceSetupAnthropicLegacyMigration(t *testing.T) {
+	if _, err := setupOverlayRules([]byte("# BEGIN home-edge-routes/v1\n"), nil, nil); err == nil {
+		t.Fatal("portable routes would lose priority")
+	}
+	const host = "DOMAIN-SUFFIX,claudeusercontent.com,Edge-anthropic"
+	old := setupLegacyMissingDomain(t, host)
+	out, err := buildServiceSetup(setupRequest("anthropic"), old["runtime.yaml"], old["groups.yaml"], old["rules.yaml"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"runtime.yaml", "rules.yaml"} {
+		if bytes.Count(out[key], []byte(host)) != 1 {
+			t.Fatalf("missing or duplicate asset rule in %s", key)
+		}
+	}
+	edited := bytes.Replace(old["rules.yaml"], []byte("claude.com,"), []byte("other.invalid,"), 1)
+	if _, err := buildServiceSetup(setupRequest("anthropic"), old["runtime.yaml"], old["groups.yaml"], edited); err == nil {
+		t.Fatal("adopted modified legacy rules")
+	}
 }
 
 func TestServiceSetupGeminiLegacyBackendMigration(t *testing.T) {

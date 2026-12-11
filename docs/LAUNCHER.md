@@ -32,6 +32,7 @@ The numbered, line-driven menu uses plain text without ANSI control sequences. I
 | 1 | Start or resume guided bootstrap |
 | 2 | Run read-only diagnosis; a configured router may be contacted |
 | 3 | View saved session state and next-action hints |
+| A | [AI service routing](SERVICE_ROUTING.md) · Python 3.9+ · 4 inspects, 2 and 5 can save locally, 1, 6 and 7 require APPLY for router changes, 0 returns |
 | 4 | Verify the offline runtime bundle |
 | 5 | Export a redacted local support bundle |
 | 6 / H / ? / help | Open the local help submenu |

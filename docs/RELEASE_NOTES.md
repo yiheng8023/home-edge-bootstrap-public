@@ -2,6 +2,11 @@
 
 [简体中文](zh-CN/RELEASE_NOTES.md) · [Home](../README.md)
 
+## Unreleased
+
+- Use **A** to inspect per-service routes, save region preferences and review official lists. Confirm one service at a time and restore the previous managed rules when needed.
+- Subscription refresh stops on removed rule targets and newly empty automatic groups. Claude's separate service profile adds its asset domain. An intact legacy block can migrate on the next explicit setup.
+
 ## v0.1.13 (2026-11-28)
 
 v0.1.13 hardens router write-lock ownership. The participating writer entry points preserve an occupied lock and its transaction metadata. A missing PID, elapsed time or dead parent alone never permits automatic recovery. After a crash, check active writers and the transaction journal before a maintenance recovery. Use matching host entry points during project refresh or rollback, because older deployment scripts can still remove an initializing lock.

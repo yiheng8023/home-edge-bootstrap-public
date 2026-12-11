@@ -6,6 +6,30 @@ A stored login credential does not prove that its authentication or refresh requ
 
 Inspect the current policy group and its selected route in the dashboard. Preserve a working manual choice. Check login, chat, static assets and file domains together: different service groups can select different exits. The existing `HEAL_ROLE_ROUTE_GROUP_MATCH_REGEX` and `HEAL_ROLE_ROUTE_TARGET_REGEX` controls choose existing group candidates; they do not rewrite membership or enable the separate semantic service-health path described below.
 
+## Review a device, subscription or regional change
+
+Open the full source launcher on your computer and press **A**. Use Python 3.9 or newer with its standard library. Independent client proxies retain their settings and priority. Distinguish requests handled by a client proxy from requests sent through the gateway when checking results.
+
+1. **4 · Inspect** reads the current service rules, availability hints and members via a previously verified SSH target such as `user@router`. Frontend, API and asset routes can differ. Resolve conflicting stored and active rules, opaque rule order or existing `Edge-*` ownership before changing anything. Options 2 and 5 work without a router.
+2. **2 · Preferences** accepts `keep`, `recommend` or an ordered list of allowed region codes such as `SG,JP` per service. Enter retains the current value. Type `SAVE` to write locally. Without preferences, all services can offer suggestions. Omitted services in an existing file use `keep`.
+3. **5 · Review online** compares each official source below. Check additions and removals before typing `SAVE` for that service. Only covered regions are compared. Fetch or format failures preserve the review date. Future dates and records older than 90 days suspend recommendations. Missing, unlisted or unrecognized choices cannot authorize another region.
+4. **1 · Review and apply** resolves current groups and nodes again. Matching routes take priority, followed by same-region groups and individual nodes. Mixed, cyclic, unrecognized and unavailable candidates are excluded. Latency only contributes to ranking. Check the target and exact domain list for one service, then type `APPLY` or cancel with any other input. **3** or **0** returns, **H** shows paths and **L** switches languages.
+5. **6 · Restore** previews one previous generation of managed rules and requires confirmation. Missing targets or externally edited rules block restoration. After interruption inspect with 4 first. If you see `recovery_required`, review the retained router files before retrying.
+6. **7 · Remove an override** releases one service back to the rules below it after `APPLY`. Choosing `keep` only freezes the current route. Before switching rule managers, release all portable overrides.
+
+To move computers, copy only `~/.config/home-edge-bootstrap/routes.json` under the new user's home directory. It overrides optional site preferences. Example: `{"version":1,"services":{"openai":"recommend","anthropic":["SG","JP"],"gemini":"keep"}}`. No subscription credentials, device state or node names are needed. On a replacement router, first install the supported runtime and verify SSH identity. After changing a subscription, use 4 and 1 again. Missing eligible targets leave routes unchanged. No background process reapplies these preferences. The separate automatic subscription merger refuses to remove a directly referenced node or empty an existing URL-test or fallback group.
+
+From the project root, the following commands are read-only. Use `python` on Windows if needed. Add `--review` or `--restore` for interactive confirmation. Explicit files can be passed with `--preferences FILE` and `--catalog FILE`.
+
+```sh
+python3 -B scripts/service-routes.py --router user@router
+python3 -B scripts/service-routes.py --check-regions
+```
+
+Sources are [OpenAI](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories), [Anthropic](https://www.anthropic.com/legal/supported-regions) and [Gemini web](https://support.google.com/gemini/answer/13575153?hl=en). The catalog covers a subset of regions in `config/service-regions.json`. For each service the more recently reviewed row wins, with local `regions.json` taking precedence on ties. Names and flags are hints. Actual location, product, account eligibility and provider terms still apply. Verify sign-in and a complete reply yourself. The tool never reads browser sessions or sends messages.
+
+The current write adapter needs an existing project installation on Merlin with ShellCrash, a rule-mode core, native validation, controller access, jq and OpenSSL. It supports plain block rule sequences. It maintains a leading domain block, preserving system proxy settings, existing selectors and unrelated domains. Gemini includes specific frontend and backend hosts without taking over shared Google sign-in. Claude includes `claudeusercontent.com`. These overrides take precedence over lower rules. Keep a recovery channel available as hot reload may briefly affect connections. Changed snapshots block writes. Failed verification triggers a rollback attempt. The separate service groups and probes below are opt-in. Use one manager per service.
+
 ## Observe through an existing standard proxy
 
 The current host-native `yamlbridge` also has a product-neutral protocol observation adapter. It

@@ -90,6 +90,8 @@ else
 fi
 
 echo 'python3_runtime_state=ready'
+sh -n "$repo/adapters/merlin/service-routes.sh"
+"$py" -B "$repo/scripts/test-service-routes.py"
 
 for fixture in \
   test-host-ssh-fixtures.sh \

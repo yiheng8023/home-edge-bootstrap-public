@@ -365,6 +365,9 @@ validate_absolute_path HOME_EDGE_SERVICE_RULES_BACKUP_DIR "$BACKUP_DIR"
 case "$STATE_FILE" in "$STATE_DIR"/*) ;; *) die "service-rules state file must be under its state directory" ;; esac
 case "$PROFILE" in openai|asus-global-account) ;; *) die "unsupported service profile" ;; esac
 case "$ACTION" in plan|apply|status|rollback) ;; *) die "action must be plan, apply, status, or rollback" ;; esac
+if [ "$ACTION" != status ] && [ -f "$RULES_FILE" ] && grep -Fq 'home-edge-routes/v1' "$RULES_FILE"; then
+  die "use launcher A, then 7 to release portable overrides before changing rule ownership"
+fi
 
 case "$ACTION" in
   status)

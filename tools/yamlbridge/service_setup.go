@@ -36,7 +36,7 @@ type serviceSetupRequest struct {
 var setupDomains = map[string][]string{
 	"gemini":    {"DOMAIN,gemini.google.com", "DOMAIN,bard.google.com", "DOMAIN,aistudio.google.com", "DOMAIN,generativelanguage.googleapis.com", "DOMAIN,accounts.google.com", "DOMAIN,gemini.gstatic.com", "DOMAIN,geminiweb-pa.clients6.google.com"},
 	"openai":    {"DOMAIN-SUFFIX,chatgpt.com", "DOMAIN-SUFFIX,openai.com", "DOMAIN-SUFFIX,oaistatic.com", "DOMAIN-SUFFIX,oaiusercontent.com", "DOMAIN-SUFFIX,auth0.openai.com"},
-	"anthropic": {"DOMAIN-SUFFIX,claude.ai", "DOMAIN-SUFFIX,anthropic.com", "DOMAIN-SUFFIX,claude.com"},
+	"anthropic": {"DOMAIN-SUFFIX,claude.ai", "DOMAIN-SUFFIX,anthropic.com", "DOMAIN-SUFFIX,claude.com", "DOMAIN-SUFFIX,claudeusercontent.com"},
 }
 
 func setupGroupName(service string) string   { return "Edge-" + service }
@@ -50,12 +50,19 @@ func setupRules(service string) []string {
 	return r
 }
 
-// The first deployed v1 Gemini profile had exactly these six ordered rules.
+// Only exact, previously shipped Gemini and Anthropic blocks may migrate.
 // Only this complete legacy block may migrate to the current profile; accepting
 // subsets or arbitrary additions would silently adopt user-modified ownership.
 func setupKnownRuleBlock(service string, actual []string) bool {
 	if reflect.DeepEqual(actual, setupRules(service)) {
 		return true
+	}
+	if service == "anthropic" {
+		return reflect.DeepEqual(actual, []string{
+			"DOMAIN-SUFFIX,claude.ai,Edge-anthropic",
+			"DOMAIN-SUFFIX,anthropic.com,Edge-anthropic",
+			"DOMAIN-SUFFIX,claude.com,Edge-anthropic",
+		})
 	}
 	return service == "gemini" && reflect.DeepEqual(actual, []string{
 		"DOMAIN,gemini.google.com,Edge-gemini",
@@ -271,6 +278,9 @@ func setupRuntimeRules(seq *yaml.Node, services []setupService, selected map[str
 	return nil
 }
 func setupOverlayRules(raw []byte, services []setupService, selected map[string]bool) ([]byte, error) {
+	if bytes.Contains(raw, []byte("home-edge-routes/v1")) {
+		return nil, errors.New("release portable route overrides in launcher A, option 7 before changing rule ownership")
+	}
 	if len(raw) > maxBytes || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
 		return nil, errors.New("invalid rules overlay")
 	}

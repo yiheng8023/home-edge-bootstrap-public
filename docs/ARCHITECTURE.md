@@ -11,6 +11,10 @@ adapter targets official Asuswrt-Merlin on supported ASUS routers; it does not p
 router model, firmware family, provider, runtime, UI template, controller port, or proxy-group naming
 convention.
 
+## Portable routing preferences
+
+The launcher calls an on-demand host tool. `route_policy.py` takes a normalized graph, service observations, a reviewed catalog, preferences and a date. It has no controller or network dependency. `route_regions.py` checks individual official sources on request. `route_merlin.py` and its shell adapter own rule translation, device identity checks, validation, locking, readback and rollback. Another platform must implement and verify its own adapter. [Service routing](SERVICE_ROUTING.md) explains how this interacts with existing manual and health controls.
+
 ## Layers
 
 ### Operator entry and host/device isolation

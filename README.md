@@ -145,6 +145,8 @@ Opening the guide does not deploy the router. Local help works without a router;
 
 ## Automatic management and manual choices
 
+**Already installed and want separate AI routes?** Press **A** in the launcher and choose **4** to inspect. After changing devices or subscriptions, use **2** for preferences and **1** to review each service. Option **5** checks official region lists online. See the [service routing guide](docs/SERVICE_ROUTING.md) for the current source version.
+
 v0.1.11 introduced [semantic service health](docs/SERVICE_ROUTING.md) with a shared product-independent policy and a read-only HTTP/S proxy observer. The separate Mihomo/Merlin control adapter preserves manual choices, defaults to Gemini only, and needs explicit auto settings plus a verified loaded binding. Anonymous login/challenge/rate-limit results remain unknown and do not trigger failover; one signed-in manual reply test does not certify automatic account or generation checks.
 
 Subscription refresh and route self-heal have separate authority. Refresh validates node changes, preserves the selected nodes, and cancels when those choices change during preparation; it does not decide which node is best for an application. A latency result or an `[AI]` label is not an application-availability guarantee.

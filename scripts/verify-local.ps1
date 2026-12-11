@@ -70,6 +70,8 @@ else { Write-Host "sh_syntax=skipped_no_sh" }
 
 $Python3Command = Resolve-Python3 -FailureMessage "Python 3 is required for public local verification; Python 2 is unsupported"
 Write-Host "python3_runtime_state=ready"
+& $Python3Command -B (Join-Path $Repo 'scripts/test-service-routes.py')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $RequiredPowerShellFixtures = @(
   "test-host-ssh-fixtures.ps1",

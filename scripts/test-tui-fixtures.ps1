@@ -204,7 +204,7 @@ if ($Apply -and $env:DEPLOY_STUB_WRITE_EXIT) { exit [int]$env:DEPLOY_STUB_WRITE_
   $BilingualLanguage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("6K+t6KiA"))
   $ChineseLanguageName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("5Lit5paH"))
   $CurrentLanguageLabel = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("5b2T5YmN"))
-  $BilingualPrompt = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("U2VsZWN0IC8g6K+36YCJ5oupICgwLTksIEw6IExhbmd1YWdlIC8g6K+t6KiALCBIOiBIZWxwIC8g5biu5YqpLCBSKTog"))
+  $BilingualPrompt = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("U2VsZWN0IC8g6K+36YCJ5oupICgwLTksIEEsIEw6IExhbmd1YWdlIC8g6K+t6KiALCBIOiBIZWxwIC8g5biu5YqpLCBSKTog"))
   $DangerousGroup = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("RGFuZ2Vyb3VzIGNoYW5nZXMgLyDljbHpmanlj5jmm7QgKDcgLyBSKTo="))
   foreach ($Menu in @($Default, $English)) {
     $MenuOrder = @([regex]::Matches($Menu.Output, '(?m)^([0-9])\. ') | ForEach-Object { $_.Groups[1].Value }) -join ' '

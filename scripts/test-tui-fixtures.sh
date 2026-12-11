@@ -156,7 +156,7 @@ for menu_output in "$tmp/default.out" "$tmp/en.out"; do
   menu_order=$(sed -n 's/^\([0-9]\)\. .*/\1/p' "$menu_output" | tr '\n' ' ')
   [ "$menu_order" = '1 2 3 4 5 6 7 8 9 0 ' ] || fail "menu actions are not ordered 1-9 with exit last"
   grep -Fq '9. Language / 语言 (English / 中文; current / 当前:' "$menu_output" || fail "language is not discoverable in both languages"
-  grep -Fq 'Select / 请选择 (0-9, L: Language / 语言, H: Help / 帮助, R): ' "$menu_output" || fail "selection prompt is not bilingual"
+  grep -Fq 'Select / 请选择 (0-9, A, L: Language / 语言, H: Help / 帮助, R): ' "$menu_output" || fail "selection prompt is not bilingual"
   [ "$(grep -Ec '^6\. |^H /' "$menu_output")" -eq 1 ] || fail "help has duplicate visible menu rows"
   grep -Fq '6.' "$menu_output" && grep -Fq '[H / ? / help]' "$menu_output" || fail "help aliases are absent from the numbered row"
   grep -Fq '7.' "$menu_output" || fail "maintenance entry missing"

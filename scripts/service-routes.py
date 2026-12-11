@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Portable, on-demand service route review. No background process."""
+import argparse
+import datetime as dt
+import json
+import os
+import subprocess
+from pathlib import Path
+import sys
+import tempfile
+
+import route_merlin as adapter
+from route_policy import SOURCES, check, plan, validate
+from route_regions import refresh
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / 'config'
+HOME = Path.home() / '.config' / 'home-edge-bootstrap'
+PREFS = HOME / 'routes.json'
+CACHE = HOME / 'regions.json'
+SITE = CONFIG / 'site-routes.json'
+TITLES = {'openai': 'ChatGPT / OpenAI', 'anthropic': 'Claude / Anthropic', 'gemini': 'Gemini'}
+REASONS = {
+    'keep': ('按用户选择保留', 'Keep by request'),
+    'already_aligned': ('已有分流符合偏好', 'Existing route matches'),
+    'drift': ('持久与运行规则不一致，请先核对，未接管', 'Stored and active rules differ. Review before changing'),
+    'managed_elsewhere': ('已有独立服务组，保留其控制权', 'Existing service selector owns this route'),
+    'unresolved': ('需先确认规则和实际出口', 'Check rule order and actual egress'),
+    'stale': ('地区资料已过期或日期异常，请复核', 'Review expired or future-dated region data'),
+    'no_verified_region': ('偏好地区未获当前资料支持', 'No listed preferred region'),
+    'no_candidate': ('缺少可用的同地区线路，请检查订阅和成员', 'Check subscription and regional group membership'),
+    'review': ('建议，需审查', 'Proposal for review'),
+}
+STATES = {'aligned': '规则一致', 'runtime_only': '未找到完整持久规则', 'split': '同一服务分流不一致',
+          'managed_elsewhere': '独立服务组', 'drift': '持久与运行规则不一致', 'unresolved': '无法确定'}
+SUPPORT = {'listed': '已列出', 'unlisted': '未列出', 'unknown': '未知', 'stale': '待更新'}
+
+
+def prompt(message):
+    if sys.stdin.isatty() or not hasattr(sys.stdin, 'buffer'):
+        return input(message)
+    # The parent menu needs the bytes following Back, including later confirmations.
+    print(message, end='', flush=True)
+    line = sys.stdin.buffer.raw.readline()
+    if not line:
+        raise EOFError
+    return line.decode('utf-8').rstrip('\r\n')
+
+
+def unique(pairs):
+    d = dict(pairs)
+    check(len(d) == len(pairs), 'duplicate field')
+    return d
+
+
+def load(path):
+    check(path.is_file() and path.stat().st_size <= 131072, 'missing or large policy file')
+    return json.loads(path.read_text(encoding='utf-8-sig'), object_pairs_hook=unique)
+
+
+def save(path, obj):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    check(not path.is_symlink(), 'refusing symbolic link')
+    with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=path.parent, delete=False) as out:
+        tmp = Path(out.name)
+        try:
+            json.dump(obj, out, ensure_ascii=False, indent=2)
+            out.write('\n')
+            out.flush()
+            os.fsync(out.fileno())
+        except BaseException:
+            out.close()
+            tmp.unlink()
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def settings(args):
+    prefs_path = args.preferences or (PREFS if PREFS.exists() else SITE)
+    prefs = load(prefs_path) if prefs_path.exists() or args.preferences else {
+        'version': 1, 'services': {s: 'recommend' for s in SOURCES}}
+    catalog = load(args.catalog or CONFIG / 'service-regions.json')
+    validate(catalog, prefs)
+    if not args.catalog and CACHE.exists():
+        cached = load(CACHE)
+        validate(cached, prefs)
+        for key, item in cached['services'].items():
+            if item['reviewed'] >= catalog['services'][key]['reviewed']:
+                catalog['services'][key] = item
+    validate(catalog, prefs)
+    return catalog, prefs
+
+
+def review_regions(args, catalog, interactive):
+    failed = False
+    for key, value in catalog['services'].items():
+        print(TITLES[key], value['source'])
+        try:
+            new = refresh(catalog, key, dt.date.today())
+        except (OSError, ValueError, UnicodeError):
+            print('未能核实，保留原日期 / Source unavailable or unrecognized. Date unchanged.')
+            failed = True
+            continue
+        listed = set(new['services'][key]['listed'])
+        previous = set(value['listed'])
+        print('+', sorted(listed - previous), '-', sorted(previous - listed),
+              ' | ', value['reviewed'], '->', dt.date.today())
+        if interactive and prompt('核对来源后输入 SAVE 保存到本机 / Check source, SAVE locally > ') == 'SAVE':
+            check(settings(args)[0] == catalog, 'catalog changed')
+            save(CACHE, new)
+            catalog = new
+            print(CACHE)
+    if failed and not interactive:
+        raise SystemExit(1)
+
+
+def show(args, facts, catalog, prefs):
+    decisions = plan(catalog, prefs, facts, dt.date.today())
+    zh = args.lang == 'zh-CN'
+    print('目标 / Target', args.router)
+    print('偏好 / Preferences', args.preferences or (PREFS if PREFS.exists() else SITE if SITE.exists() else 'recommend'))
+    for i, (key, item) in enumerate(decisions.items(), 1):
+        code = item['state']
+        text = STATES[code] if zh else code
+        support = SUPPORT[item['support']] if zh else item['support']
+        print(f"{i}. {TITLES[key]}   {item['current'] or '?'}   [{item['region'] or '?'} / {support}]")
+        print('   ', text, '·', item['reviewed'], '·', prefs['services'].get(key, 'keep'), '·',
+              REASONS[item['reason']][0 if zh else 1])
+        if item['target']:
+            print('    →', item['target'], f"({item['target_region']})")
+    print('地区来自名称和成员，仅供参考。域名规则和官方地区表不能证明账号或对话可用。'
+          if zh else 'Region labels and rule matches are hints. They do not verify account access or generation.')
+    return decisions
+
+
+def review(args, catalog, prefs, operation):
+    snapshot, facts = adapter.inspect(args.router)
+    results = show(args, facts, catalog, prefs)
+    if operation == 'status':
+        return
+    if operation == 'restore':
+        entries = snapshot['previous']
+        check(entries is not None, 'no previous managed rules')
+        print('撤回上一轮分流变更 / Restore previous managed rules')
+        print('当前 / Current', snapshot['managed'])
+        print('恢复 / Restore', entries)
+    elif operation == 'release':
+        owned = {str(i): k for i, k in enumerate(results, 1)
+                 if adapter.release(snapshot, k) != snapshot['managed']}
+        if not owned:
+            print('当前没有本工具的覆盖规则 / No managed overrides')
+            return
+        print('移除本工具的覆盖，恢复下层规则 / Remove override and use underlying rules')
+        for index, key in owned.items():
+            print(index, TITLES[key])
+        choice = prompt('选择一个编号，空行取消 / Choose one, Enter cancels > ')
+        if choice not in owned:
+            return
+        entries = adapter.release(snapshot, owned[choice])
+        print('移除 / Remove', [r for r in snapshot['managed'] if r not in entries])
+    else:
+        eligible = {str(n): key for n, (key, item) in enumerate(results.items(), 1) if item['target']}
+        if not eligible:
+            print('无需改动或无可用建议 / Nothing to apply')
+            return
+        choice = prompt('选择要应用的服务编号，空行取消 / Select one service, Enter cancels > ')
+        if choice not in eligible:
+            return
+        key = eligible[choice]
+        item = results[key]
+        entries = adapter.changes(snapshot, {key: item['target']})
+        print(TITLES[key], '→', item['target'])
+        for rule in adapter.profile(key):
+            print('   ', rule)
+    if entries == snapshot['managed']:
+        print('unchanged')
+        return
+    print('仅更改上列分流，热加载并核验。失败尝试回退。菜单 6 可恢复上一版。'
+          if args.lang == 'zh-CN' else 'Reload and verify the rules above. Attempt rollback on failure. Menu 6 restores one generation.')
+    if prompt('输入 APPLY 确认，其他输入取消 / Type APPLY to confirm > ') != 'APPLY':
+        return
+    check(settings(args) == (catalog, prefs), 'settings changed')
+    if operation != 'restore':
+        check(plan(catalog, prefs, facts, dt.date.today()) == results, 'plan expired')
+    adapter.commit(args.router, snapshot, entries, operation == 'restore')
+    print('应用并回读成功 / Applied and verified')
+
+
+def customize(args, catalog, prefs):
+    print('地区代码 / Regions', ' '.join(catalog['aliases']))
+    updated = {'version': 1, 'services': {}}
+    for key in SOURCES:
+        old = prefs['services'].get(key, 'keep')
+        print(TITLES[key], old)
+        answer = prompt('保留 Enter，跟随原策略 keep，推荐 recommend，或按优先级填地区代码 / Enter, keep, recommend or codes (SG,JP) > ').strip()
+        updated['services'][key] = (old if not answer else answer if answer in ('keep', 'recommend')
+                                   else [x.strip().upper() for x in answer.split(',')])
+    validate(catalog, updated)
+    print(PREFS, updated['services'])
+    if prompt('只保存偏好到本机 / SAVE preferences locally > ') == 'SAVE':
+        check(settings(args) == (catalog, prefs), 'settings changed')
+        save(PREFS, updated)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--router', help='SSH user@router')
+    ap.add_argument('--lang', choices=['zh-CN', 'en'], default='en')
+    ap.add_argument('--preferences', type=Path)
+    ap.add_argument('--catalog', type=Path)
+    actions = ap.add_mutually_exclusive_group()
+    actions.add_argument('--menu', action='store_true')
+    actions.add_argument('--check-regions', action='store_true', help='compare official lists without saving')
+    actions.add_argument('--review', action='store_true', help='preview a change and confirm interactively')
+    actions.add_argument('--restore', action='store_true', help='review previous rules and confirm interactively')
+    args = ap.parse_args()
+    if args.check_regions:
+        review_regions(args, settings(args)[0], False)
+        return
+    if not args.router and not args.menu:
+        ap.error('--router is required')
+    if not args.menu:
+        review(args, *settings(args), 'restore' if args.restore else 'apply' if args.review else 'status')
+        return
+    if args.catalog or args.preferences:
+        ap.error('Use --review with explicit files')
+    while True:
+        print(('\nAI 服务分流\n1. 智能推荐与应用\n2. 设置或迁移偏好\n3. 保留现有分流并返回\n'
+               '4. 只读检查当前分流\n5. 复核官方地区资料（联网）\n6. 恢复上一版受管规则\n7. 移除单项服务覆盖\n0. 返回')
+              if args.lang == 'zh-CN' else
+              '\nAI service routing\n1. Review and apply recommendations\n2. Set portable preferences\n'
+              '3. Keep current routes and return\n4. Inspect active routes\n5. Review official regions (online)\n'
+              '6. Restore previous managed rules\n7. Remove one service override\n0. Back')
+        option = prompt('L. Language / 语言   H. Help / 帮助  > ').upper()
+        if option in ('0', '3'):
+            return
+        if option == 'L':
+            args.lang = 'en' if args.lang == 'zh-CN' else 'zh-CN'
+            continue
+        if option in ('?', 'H'):
+            print(ROOT / 'docs' / ('zh-CN' if args.lang == 'zh-CN' else '') / 'SERVICE_ROUTING.md')
+            print(PREFS, CACHE)
+            continue
+        try:
+            catalog, prefs = settings(args)
+            if option == '2':
+                customize(args, catalog, prefs)
+            elif option == '5':
+                review_regions(args, catalog, True)
+            elif option in ('1', '4', '6', '7'):
+                if not args.router:
+                    args.router = prompt('路由器 / Router SSH (user@host) > ')
+                if args.router:
+                    review(args, catalog, prefs, {'1': 'apply', '4': 'status', '6': 'restore', '7': 'release'}[option])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as e:
+            error(e)
+            args.router = None
+
+
+def error(exc):
+    reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+    print('检查 SSH、项目安装和策略文件。写入中断时先用 4 核对状态。'
+          ' / Check SSH, installation and policy files. Inspect before retrying a write.', reason, file=sys.stderr)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print('已中断，写入时请核对状态 / Interrupted. Verify any pending write.')
+        sys.exit(130)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+        error(exc)
+        sys.exit(1)

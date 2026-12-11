@@ -32,6 +32,7 @@ create-desktop-shortcut.sh
 bundle/README.md
 config/compatibility-matrix.json
 config/mihomo-overlay.yaml
+config/service-regions.json
 config/policy.env
 config/public-release-files.txt
 config/sbom.json

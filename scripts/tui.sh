@@ -47,6 +47,7 @@ Menu guide:
    First installation: review compatibility and prerequisites, then the deployment plan. Already installed: inspect diagnosis/session state first; do not assume reinstall or overwrite is required.
 2. Diagnosis: run the doctor. Read-only checks may contact a configured router; review reported findings.
 3. Session: read saved local state and next-action hints. Saved commands are displayed as data, never executed by this choice.
+A. AI service routing: review routes, preferences and region data. Router changes require APPLY.
 4. Offline bundle: verify the runtime bundle and readiness before deployment.
 5. Support: export a redacted local support bundle; review its contents before sharing.
 6 / H / ? / help: open the local help menu; choose 5 there for full help.
@@ -74,6 +75,7 @@ Home Edge 本地帮助
    首次安装：先核对兼容性与前置条件，再审查部署计划。已经安装：先查看诊断和会话状态；不要默认需要重装或覆盖。
 2. 只读诊断：运行 doctor。只读检查可能联系已配置路由器，请审查发现的问题。
 3. 会话状态：读取本地保存的状态和下一步提示；记录中的命令仅作为数据展示，此选项不会执行它们。
+A. AI 服务分流：查看线路、迁移偏好和复核地区资料。改动路由器需输入 APPLY。
 4. 离线 bundle：部署前验证运行时包与就绪情况。
 5. 支持包：导出本地脱敏支持包；分享前请审查内容。
 6 / H / ? / help：进入本地帮助菜单，选择 5 查看完整帮助。
@@ -101,7 +103,7 @@ show_documents() {
   printf 'project_dir=%s\n' "$repo"
   [ ! -f "$readme" ] || printf 'readme=%s\n' "$readme"
   [ ! -f "$quickstart" ] || printf 'doc=%s\n' "$quickstart"
-  for name in LAUNCHER.md COMPATIBILITY.md RUNBOOK.md NO_WALL_BOOTSTRAP.md; do
+  for name in LAUNCHER.md SERVICE_ROUTING.md COMPATIBILITY.md RUNBOOK.md NO_WALL_BOOTSTRAP.md; do
     [ ! -f "$docs_dir/$name" ] || printf 'doc=%s/%s\n' "$docs_dir" "$name"
   done
 }
@@ -255,6 +257,7 @@ show_menu() {
     heb_ui_text '1. 开始或接续引导式配置' '1. Start or resume guided bootstrap'
     heb_ui_text '2. 运行只读诊断' '2. Run read-only diagnosis'
     heb_ui_text '3. 查看当前 bootstrap 会话状态' '3. View current bootstrap session state'
+    heb_ui_text 'A. AI 服务分流 >' 'A. AI service routing >'
     printf '\n'
     heb_ui_text '工具与帮助' 'Tools and help'
     heb_ui_text '4. 验证离线运行时 bundle' '4. Verify offline runtime bundle'
@@ -270,7 +273,7 @@ show_menu() {
   else heb_ui_text '0. 返回上一层' '0. Back'; fi
   if [ "$menu_page" = main ]; then
     heb_ui_text 'R: 刷新本项目快捷键（确认及影响见项目维护）' 'R: Project refresh shortcut (confirmations and effects in maintenance)'
-    choices=0-9
+    choices='0-9, A'
   elif [ "$menu_page" = help ]; then choices=0-5/9
   else choices=0-2/9; fi
   printf 'Select / 请选择 (%s, L: Language / 语言, H: Help / 帮助' "$choices"
@@ -657,6 +660,17 @@ review_decommission() {
   run_child decommission_apply true sh "$repo/scripts/decommission-merlin.sh" --apply --confirm DECOMMISSION "$router" || return 0
 }
 
+service_routes() {
+  if [ -f "$repo/scripts/service-routes.py" ]; then
+    for py in python3 python; do
+      if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+        "$py" -B -X utf8 "$repo/scripts/service-routes.py" --menu --lang "$language" --router "$router"
+        return
+      fi
+    done
+  fi
+  heb_ui_text '请安装 Python 3.9+ 并使用完整项目目录。其他菜单仍可用。' 'Use Python 3.9+ and the complete project folder. Other menus remain available.'
+}
 menu_page=main
 help_parent_page=main
 while :; do
@@ -674,7 +688,7 @@ while :; do
   fi
   if [ "$menu_page" = main ]; then
     case "$choice" in 6) help_parent_page=main; menu_page=help; continue ;; 7) menu_page=maintenance; continue ;; esac
-    case "$choice" in 1|2|3|4|5|8|R|r) ;; *) heb_ui_text '无效选择。' 'Invalid selection.'; continue ;; esac
+    case "$choice" in 1|2|3|4|5|8|R|r|A|a) ;; *) heb_ui_text '无效选择。' 'Invalid selection.'; continue ;; esac
   else
     case "$choice" in 1|2|R|r) ;; *) heb_ui_text '无效选择。' 'Invalid selection.'; continue ;; esac
   fi
@@ -685,6 +699,7 @@ while :; do
     case "$choice" in
       1) start_or_resume ;; R|r) refresh_project ;; 2) run_doctor || true ;;
       3) show_session ;; 4) verify_bundle ;; 5) export_support ;;
+      A|a) service_routes ;;
       8) run_child create_local_launcher true sh "$repo/scripts/create-desktop-shortcut.sh" || true ;;
     esac
   fi

@@ -16,6 +16,19 @@ $script:LastActionStatus = 0
 $script:Interrupted = $false
 $script:PowerShellExecutable = if (Test-Path -LiteralPath (Join-Path $PSHOME "powershell.exe")) { Join-Path $PSHOME "powershell.exe" } elseif (Test-Path -LiteralPath (Join-Path $PSHOME "pwsh.exe")) { Join-Path $PSHOME "pwsh.exe" } else { "powershell" }
 
+# Avoid reading ahead into a native submenu's input when commands arrive over a pipe.
+function Read-MenuLine {
+  if (-not [Console]::IsInputRedirected) { return [Console]::In.ReadLine() }
+  $Bytes = [Collections.Generic.List[byte]]::new()
+  $Stream = [Console]::OpenStandardInput()
+  while (($Next = $Stream.ReadByte()) -ge 0) {
+    if ($Next -eq 10) { break }
+    $Bytes.Add([byte]$Next)
+  }
+  if ($Next -lt 0 -and $Bytes.Count -eq 0) { return $null }
+  return [Text.Encoding]::UTF8.GetString($Bytes.ToArray()).TrimEnd([char]13)
+}
+
 function Decode-Text([string]$Value) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Value)) }
 function Quote-CommandArgument([string]$Value) { return "'" + $Value.Replace("'", "''") + "'" }
 function Get-ChildCommand([string]$Script, [string[]]$Arguments = @(), [hashtable]$EnvironmentOverrides = @{}) {
@@ -71,6 +84,7 @@ The paths below bind to this running project. Open/read them yourself; help does
     Write-Host (Decode-Text "SG9tZSBFZGdlIOacrOWcsOW4ruWKqQrluK7liqnlkozor63oqIDliIfmjaLlj6rmlLnlj5jlvZPliY3nlYzpnaLvvJvkuI3kvJrogZTns7vot6/nlLHlmajjgIHogZTnvZHjgIHmiZPlvIDnqIvluo/miJblhpnlhaXpobnnm67jgIIKCuiPnOWNleivtOaYju+8mgoxLiDlvIDlp4vmiJbmjqXnu63vvJrpgInmi6nlt7LmnInkvJror53miJbovpPlhaUgdXNlckByb3V0ZXLjgILlhYjor4rmlq3lkozlrqHmn6XorqHliJLvvIzlho3noa7orqTkv67mlLnjgIIKICAg6aaW5qyh5a6J6KOF77ya5YWI5qC45a+55YW85a655oCn5LiO5YmN572u5p2h5Lu277yM5YaN5a6h5p+l6YOo572y6K6h5YiS44CC5bey57uP5a6J6KOF77ya5YWI5p+l55yL6K+K5pat5ZKM5Lya6K+d54q25oCB77yb5LiN6KaB6buY6K6k6ZyA6KaB6YeN6KOF5oiW6KaG55uW44CCCjIuIOWPquivu+iviuaWre+8mui/kOihjCBkb2N0b3LjgILlj6ror7vmo4Dmn6Xlj6/og73ogZTns7vlt7LphY3nva7ot6/nlLHlmajvvIzor7flrqHmn6Xlj5HnjrDnmoTpl67popjjgIIKMy4g5Lya6K+d54q25oCB77ya6K+75Y+W5pys5Zyw5L+d5a2Y55qE54q25oCB5ZKM5LiL5LiA5q2l5o+Q56S677yb6K6w5b2V5Lit55qE5ZG95Luk5LuF5L2c5Li65pWw5o2u5bGV56S677yM5q2k6YCJ6aG55LiN5Lya5omn6KGM5a6D5Lus44CCCjQuIOemu+e6vyBidW5kbGXvvJrpg6jnvbLliY3pqozor4Hov5DooYzml7bljIXkuI7lsLHnu6rmg4XlhrXjgIIKNS4g5pSv5oyB5YyF77ya5a+85Ye65pys5Zyw6ISx5pWP5pSv5oyB5YyF77yb5YiG5Lqr5YmN6K+35a6h5p+l5YaF5a6544CCCjYgLyBIIC8gPyAvIGhlbHDvvJrov5vlhaXmnKzlnLDluK7liqnoj5zljZXvvIzpgInmi6kgNSDmn6XnnIvlrozmlbTluK7liqnjgIIKNy4g6aG555uu57u05oqk77ya6L+b5YWl5Yi35paw5oiW6YCA5Ye65a2Q6I+c5Y2V44CC6YCA5Ye66ZyAIERFQ09NTUlTU0lPTu+8m+WIt+aWsOmcgCBSRVBMQUNFIOWGjSBBUFBMWeOAggo4LiDmoYzpnaLlhaXlj6PvvJrmmI7noa7liJvlu7rmiJbmm7TmlrDmnKzmnLrlkK/liqjlhaXlj6PvvIzkvJrlhpnlhaXmnKzmnLrlkK/liqjmlofku7bjgIIKOSAvIEwgLyBsYW5ndWFnZe+8mueri+WNs+WIh+aNouacrOasoeS8muivneeahOS4reiLseaWh++8jOS/neeVmei3r+eUseWZqOWSjOaJgOmAieS8muivneOAggpSLiDmmI7noa7liLfmlrDlt7Lnoa7orqTlsZ7kuo7mnKzpobnnm67nmoTohJrmnKzvvJrlhYjlrqHmn6XmnIDmlrDlronoo4XmjqLmtYvkuI7orqHliJLvvIzlho3lhYjovpPlhaUgUkVQTEFDRSDlkI7ovpPlhaUgQVBQTFnjgILkv53nlZnov5DooYzml7blkozmoLjlv4PotYTkuqfvvJvpobnnm67nrqHnkIbnmoTnrZbnlaXjgIHpm4bmiJDlkozphY3nva7lj6/og73mjInorqHliJLmm7TmlrDvvJvlvZPliY3pobnnm67moJHlpIfku73oh7MgPOmhueebrui3r+W+hD4ucHJldu+8jOaXp+Wkh+S7veWPr+iDveiiq+abv+aNouOAggowLiDlrZDoj5zljZXov5Tlm57vvIzkuLvoj5zljZXpgIDlh7rjgILovpPlhaXnu5PmnZ/vvIhFT0bvvInkvJrpgIDlh7rvvJvnoa7orqTmj5DnpLrlpITnmoQgRU9GIOaIluWFtuS7luS7pOeJjOWPlua2iOivpeaTjeS9nOOAgkN0cmwrQyDkuK3mlq3jgIIKCuWuieWFqOe6puadn++8muehruiupOWJjeWuoeafpeeyvuehruWRveS7pOOAgeebruagh+OAgemihOacn+W9seWTjeOAgeS8muivneWSjOaXpeW/l+S9jee9ruS7peWPiuWbnumAgOi3r+W+hOOAggrpg6jnvbLlv4Xpobvnsr7noa7ovpPlhaUgQVBQTFnvvJvliLfmlrDmnKzpobnnm67ov5jlv4XpobvlhYjovpPlhaUgUkVQTEFDRe+8m+ecn+WunuiHquaEiOW/hemhu+eyvuehrui+k+WFpSBFTkFCTEXvvJvpobnnm67np7vpmaTlv4Xpobvnsr7noa7ovpPlhaUgREVDT01NSVNTSU9O44CCCuS7pOeJjOWMuuWIhuWkp+Wwj+WGmeS4lOS4jeaOpeWPl+WkmuS9meepuuagvOOAguW4ruWKqeOAgeWIh+aNouivreiogOaIluWbnui9pumDveS4jeaOiOadg+i/meS6m+aTjeS9nOOAggrlpoLmk43kvZzlsJrkuI3lj6/nlKjvvIzlj6/nu6fnu63mn6XnnIvmnKzlnLDluK7liqnvvIzlubblnKjmt7vliqDpgILphY3lmajliY3moLjlr7nlhbzlrrnmgKfjgIIKCumhueebruebruW9le+8muivt+mAieaLqeWujOaVtOWFi+mahuaIluino+WOi+WQjueahOaWh+S7tuWkue+8jOWFtuS4reW6lOWMheWQqyBQUk9KRUNU44CBUkVBRE1FLm1kIOWSjCBzY3JpcHRz77yb5LiN6KaB6YCJ5oupIFpJUCDmiJbljZXkuKrohJrmnKzjgIIK5LiL6Z2i6Lev5b6E57uR5a6a5b2T5YmN6L+Q6KGM55qE6aG555uu44CC6K+36Ieq6KGM5omT5byA5oiW6ZiF6K+777yb5biu5Yqp5LiN5Lya5omT5byA56iL5bqP44CCCg==")
   }
   Write-Host (Decode-Text "TCAvIExhbmd1YWdlOiBFbmdsaXNoIDwtPiDkuK3mlocgKHRoaXMgc2Vzc2lvbiAvIOS7heW9k+WJjeS8muivnSku")
+  Write-UiText "A. AI 服务分流，修改路由器需 APPLY。" "A. AI service routing. Router changes require APPLY."
   Show-Documents
 }
 function Show-Documents {
@@ -80,7 +94,7 @@ function Show-Documents {
   if (Test-Path -LiteralPath $Readme -PathType Leaf) { Write-Host "readme=$Readme" }
   $Quickstart = Join-Path $Repo $(if ($Language -eq 'en') { 'QUICKSTART.md' } else { 'QUICKSTART.zh-CN.md' })
   if (Test-Path -LiteralPath $Quickstart -PathType Leaf) { Write-Host "doc=$Quickstart" }
-  foreach ($Name in @("LAUNCHER.md", "COMPATIBILITY.md", "RUNBOOK.md", "NO_WALL_BOOTSTRAP.md")) {
+  foreach ($Name in @("LAUNCHER.md", "SERVICE_ROUTING.md", "COMPATIBILITY.md", "RUNBOOK.md", "NO_WALL_BOOTSTRAP.md")) {
     $Document = Join-Path $DocsDir $Name
     if (Test-Path -LiteralPath $Document -PathType Leaf) { Write-Host "doc=$Document" }
   }
@@ -174,7 +188,7 @@ function Test-CurrentProject {
 }
 
 $Zh = @{
-  Prompt = Decode-Text "U2VsZWN0IC8g6K+36YCJ5oupICgwLTksIEw6IExhbmd1YWdlIC8g6K+t6KiALCBIOiBIZWxwIC8g5biu5YqpLCBSKTog"
+  Prompt = Decode-Text "U2VsZWN0IC8g6K+36YCJ5oupICgwLTksIEEsIEw6IExhbmd1YWdlIC8g6K+t6KiALCBIOiBIZWxwIC8g5biu5YqpLCBSKTog"
   RouterPrompt = Decode-Text "6K+36L6T5YWl6Lev55Sx5ZmoIFNTSCDnm67moIfvvIh1c2VyQGlw77yJOiA="
   RouterInvalid = Decode-Text "6Lev55Sx5Zmo55uu5qCH5qC85byP5peg5pWI44CC"
   ApplyPrompt = Decode-Text "5Y2z5bCG5omn6KGM6YOo572y44CC6L6T5YWlIEFQUExZIOehruiupO+8jOWFtuS7lui+k+WFpeWPlua2iDog"
@@ -201,6 +215,7 @@ function Show-Menu {
     Write-UiText "1. 开始或接续引导式配置" "1. Start or resume guided bootstrap"
     Write-UiText "2. 运行只读诊断" "2. Run read-only diagnosis"
     Write-UiText "3. 查看当前 bootstrap 会话状态" "3. View current bootstrap session state"
+    Write-UiText "A. AI 服务分流 >" "A. AI service routing >"
     Write-Host ""
     Write-UiText "工具与帮助" "Tools and help"
     Write-UiText "4. 验证离线运行时 bundle" "4. Verify offline runtime bundle"
@@ -283,7 +298,7 @@ function Ensure-Router {
   if ($Records.Count -gt 0) {
     if ($Language -eq "en") { [Console]::Write("Select an existing session number, or press Enter to type a router target: ") }
     else { [Console]::Write((Decode-Text "6YCJ5oup546w5pyJ5Lya6K+d57yW5Y+377yM5oiW55u05o6l5Zue6L2m5ZCO6L6T5YWl6Lev55Sx5Zmo55uu5qGHOiA=")) }
-    $Selection = [Console]::In.ReadLine()
+    $Selection = Read-MenuLine
     if ($null -eq $Selection) { return $false }
     if ($Selection) {
       $Number = 0
@@ -299,7 +314,7 @@ function Ensure-Router {
     }
   }
   if ($Language -eq "en") { [Console]::Write("Enter router SSH target (user@ip): ") } else { [Console]::Write($Zh.RouterPrompt) }
-  $Candidate = [Console]::In.ReadLine()
+  $Candidate = Read-MenuLine
   if ($null -eq $Candidate -or -not (Test-RouterTarget $Candidate)) {
     if ($Language -eq "en") { Write-Host "Invalid router target." } else { Write-Host $Zh.RouterInvalid }
     return $false
@@ -421,11 +436,11 @@ function Confirm-ProjectRefresh([string]$RemotePath) {
     Write-Host (Decode-Text "5Yi35paw5Lya5pu/5o2i5pys6aG555uu566h55CG55qE5YaF5a6544CC5b2T5YmN6aG555uu5qCR5aSH5Lu96Iez5LiK6L+w6Lev5b6E77yM5penIC5wcmV2IOWkh+S7veWPr+iDveiiq+abv+aNouOAgui/kOihjOaXti/moLjlv4PotYTkuqfkv53nlZnvvJvmnKzpobnnm67nrqHnkIbnmoTnrZbnlaXjgIHpm4bmiJDkuI7phY3nva7lj6/og73mjInorqHliJLlj5jljJbjgILor7flrqHmn6XorqHliJLkuI7lpIfku73lhoXlrrnjgII=")
     [Console]::Write((Decode-Text "6L6T5YWlIFJFUExBQ0Ug5piO56Gu6YCJ5oup5Yi35paw5pys6aG555uu77yM5YW25LuW6L6T5YWl5Y+W5raIOiA="))
   }
-  $Confirmation = [Console]::In.ReadLine()
+  $Confirmation = Read-MenuLine
   if ($Confirmation -cne "REPLACE") { if ($Language -eq "en") { Write-Host "Action cancelled." } else { Write-Host $Zh.Cancelled }; return $false }
   if ($Language -eq "en") { [Console]::Write("Type APPLY to apply the reviewed project refresh; anything else cancels: ") }
   else { [Console]::Write("即将执行已审查的项目刷新。输入 APPLY 确认，其他输入取消: ") }
-  $Confirmation = [Console]::In.ReadLine()
+  $Confirmation = Read-MenuLine
   if ($Confirmation -cne "APPLY") { if ($Language -eq "en") { Write-Host "Action cancelled." } else { Write-Host $Zh.Cancelled }; return $false }
   return $true
 }
@@ -485,7 +500,7 @@ function Start-OrResume {
       $Exact = Get-BootstrapCommand "-ApplyDeploy"
       Show-WriteDisclosure "apply_reviewed_deployment_plan" $Exact $BootstrapResult.Output
       if ($Language -eq "en") { [Console]::Write("Deployment is ready. Type APPLY to confirm; anything else cancels: ") } else { [Console]::Write($Zh.ApplyPrompt) }
-      $Confirmation = [Console]::In.ReadLine()
+      $Confirmation = Read-MenuLine
       if ($Confirmation -cne "APPLY") { if ($Language -eq "en") { Write-Host "Action cancelled." } else { Write-Host $Zh.Cancelled }; return }
       [void](Invoke-Bootstrap -Action "apply_deploy" -Flag "-ApplyDeploy" -WriteStarted $true)
     }
@@ -494,7 +509,7 @@ function Start-OrResume {
       $Exact = Get-BootstrapCommand "-EnableLiveSelfHeal"
       Show-WriteDisclosure "enable_live_self_heal" $Exact $BootstrapResult.Output
       if ($Language -eq "en") { [Console]::Write("Live self-heal is ready. Type ENABLE to confirm; anything else cancels: ") } else { [Console]::Write($Zh.EnablePrompt) }
-      $Confirmation = [Console]::In.ReadLine()
+      $Confirmation = Read-MenuLine
       if ($Confirmation -cne "ENABLE") { if ($Language -eq "en") { Write-Host "Action cancelled." } else { Write-Host $Zh.Cancelled }; return }
       [void](Invoke-Bootstrap -Action "enable_live_self_heal" -Flag "-EnableLiveSelfHeal" -WriteStarted $true)
     }
@@ -546,7 +561,7 @@ function Review-Decommission {
   else {
     [Console]::Write((Decode-Text "6aG555uu6YCA5Ye66K6h5YiS5bey5pi+56S644CC6L6T5YWlIERFQ09NTUlTU0lPTiDnoa7orqTvvIzlhbbku5bovpPlhaXlj5bmtog6IA=="))
   }
-  $Confirmation = [Console]::In.ReadLine()
+  $Confirmation = Read-MenuLine
   if ($Confirmation -cne "DECOMMISSION") {
     if ($Language -eq "en") { Write-Host "Action cancelled." } else { Write-Host $Zh.Cancelled }
     return
@@ -559,13 +574,29 @@ try {
 }
 catch { }
 
+function Show-ServiceRoutes {
+  $Tool = Join-Path $PSScriptRoot 'service-routes.py'
+  if (Test-Path -LiteralPath $Tool -PathType Leaf) {
+    foreach ($Name in @('python', 'python3', 'py')) {
+      $Python = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+      if (-not $Python) { continue }
+      & $Python.Source -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>$null
+      if ($LASTEXITCODE -ne 0) { continue }
+      $Options = @('-B', '-X', 'utf8', $Tool, '--menu', '--lang', $Language)
+      if ($script:Router) { $Options += @('--router', $script:Router) }
+      & $Python.Source @Options
+      return
+    }
+  }
+  Write-UiText "请安装 Python 3.9+ 并使用完整项目目录。其他菜单仍可用。" "Use Python 3.9+ and the complete project folder. Other menus remain available."
+}
 $script:MenuPage = "main"
 $script:HelpParentPage = "main"
 while ($true) {
   if ($script:Interrupted) { exit 130 }
   $Prompt = Show-Menu
   [Console]::Write($Prompt)
-  $Choice = [Console]::In.ReadLine()
+  $Choice = Read-MenuLine
   if ($null -eq $Choice) { exit $script:LastActionStatus }
   if ($Choice -eq "") { continue }
   if ($Choice -eq "0") {
@@ -582,7 +613,7 @@ while ($true) {
   if ($script:MenuPage -eq "main") {
     if ($Choice -eq "6") { $script:HelpParentPage = "main"; $script:MenuPage = "help"; continue }
     if ($Choice -eq "7") { $script:MenuPage = "maintenance"; continue }
-    if ($Choice -notin @("1","2","3","4","5","8","R")) { Write-UiText "无效选择。" "Invalid selection."; continue }
+    if ($Choice -notin @("1","2","3","4","5","8","R","A")) { Write-UiText "无效选择。" "Invalid selection."; continue }
   } elseif ($Choice -notin @("1","2","R")) { Write-UiText "无效选择。" "Invalid selection."; continue }
   if (-not (Test-CurrentProject)) { continue }
   if ($script:MenuPage -eq "maintenance") {
@@ -593,6 +624,7 @@ while ($true) {
       "R" { Refresh-Project }
       "2" { [void](Invoke-Doctor) }
       "3" { Show-SessionState }
+      "A" { Show-ServiceRoutes }
       "4" { Verify-OfflineBundle }
       "5" { Export-SupportBundle }
       "8" { [void](Invoke-ChildScript -Action "create_local_launcher" -WriteStarted $true -Script (Join-Path $PSScriptRoot "create-desktop-shortcut.ps1")) }
