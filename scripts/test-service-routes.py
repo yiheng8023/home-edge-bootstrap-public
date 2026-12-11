@@ -119,6 +119,20 @@ class Review(unittest.TestCase):
             adapter.validate_block(new[:-1])
         self.assertNotIn('DOMAIN,accounts.google.com', adapter.profile('gemini'))
 
+    def test_keep_reports_boot_drift_and_split_endpoints(self):
+        host = 'geminiweb-pa.clients6.google.com'
+        self.data['rules'].insert(0, ['Domain', host, 'Pool'])
+        self.data['overlay'] = ['DOMAIN,' + host + ',Edge-gemini']
+        item = self.decision('gemini')
+        self.assertEqual(item['reason'], 'drift')
+        self.assertIsNone(item['target'])
+        self.assertIsNone(item['region'])
+        self.assertEqual(item['endpoints'][host], ('Pool', 'SG'))
+        self.assertEqual(item['endpoints']['gemini.google.com'], ('Manual', 'HK'))
+        self.data['overlay'] = []
+        item = self.decision('gemini')
+        self.assertEqual((item['state'], item['reason'], item['target']), ('split', 'keep', None))
+
     def test_no_write_without_confirmation(self):
         args = SimpleNamespace(lang='en', router='demo@example.invalid', preferences=None)
         with mock.patch.object(adapter, 'inspect', return_value=(self.data, adapter.normalize(self.data))), \

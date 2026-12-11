@@ -102,7 +102,11 @@ def normalize(data):
             state = 'runtime_only'
         else:
             state = 'aligned'
-        facts['services'][key] = dict(route=route, state=state)
+        # A service can legitimately use different selectors for its UI and API.
+        # Keep the first-match detail so the UI never presents one as the whole route.
+        endpoints = {h: t for h, t in zip(hosts + EXAMPLES.get(key, []), targets)
+                     if t in graph and label(t)}
+        facts['services'][key] = dict(route=route, state=state, endpoints=endpoints)
     return facts
 
 

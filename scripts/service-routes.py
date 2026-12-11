@@ -23,7 +23,7 @@ TITLES = {'openai': 'ChatGPT / OpenAI', 'anthropic': 'Claude / Anthropic', 'gemi
 REASONS = {
     'keep': ('按用户选择保留', 'Keep by request'),
     'already_aligned': ('已有分流符合偏好', 'Existing route matches'),
-    'drift': ('持久与运行规则不一致，请先核对，未接管', 'Stored and active rules differ. Review before changing'),
+    'drift': ('重启后线路可能改变，请先核对启动合成结果，未接管', 'Routes may change on restart. Check the boot merge before changing'),
     'managed_elsewhere': ('已有独立服务组，保留其控制权', 'Existing service selector owns this route'),
     'unresolved': ('需先确认规则和实际出口', 'Check rule order and actual egress'),
     'stale': ('地区资料已过期或日期异常，请复核', 'Review expired or future-dated region data'),
@@ -31,7 +31,7 @@ REASONS = {
     'no_candidate': ('缺少可用的同地区线路，请检查订阅和成员', 'Check subscription and regional group membership'),
     'review': ('建议，需审查', 'Proposal for review'),
 }
-STATES = {'aligned': '规则一致', 'runtime_only': '未找到完整持久规则', 'split': '同一服务分流不一致',
+STATES = {'aligned': '规则一致', 'runtime_only': '未找到完整持久规则', 'split': '各域名走不同线路',
           'managed_elsewhere': '独立服务组', 'drift': '持久与运行规则不一致', 'unresolved': '无法确定'}
 SUPPORT = {'listed': '已列出', 'unlisted': '未列出', 'unknown': '未知', 'stale': '待更新'}
 
@@ -127,7 +127,12 @@ def show(args, facts, catalog, prefs):
         code = item['state']
         text = STATES[code] if zh else code
         support = SUPPORT[item['support']] if zh else item['support']
-        print(f"{i}. {TITLES[key]}   {item['current'] or '?'}   [{item['region'] or '?'} / {support}]")
+        if item['endpoints']:
+            print(f"{i}. {TITLES[key]}   " + ('按域名分流' if zh else 'Per-domain routes'))
+            for host, (target, area) in item['endpoints'].items():
+                print(f"    {host} → {target} [{area or '?'}]")
+        else:
+            print(f"{i}. {TITLES[key]}   {item['current'] or '?'}   [{item['region'] or '?'} / {support}]")
         print('   ', text, '·', item['reviewed'], '·', prefs['services'].get(key, 'keep'), '·',
               REASONS[item['reason']][0 if zh else 1])
         if item['target']:

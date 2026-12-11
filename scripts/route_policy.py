@@ -116,18 +116,23 @@ def plan(catalog, prefs, facts, today):
     for key, policy in catalog['services'].items():
         observed = facts['services'][key]
         route = observed.get('route')
-        area = current(route)
+        endpoints = observed.get('endpoints', {})
+        multiple = len(set(endpoints.values())) > 1
+        area = None if multiple else current(route)
         desired = prefs['services'].get(key, 'keep')
         age = (today - dt.date.fromisoformat(policy['reviewed'])).days
         fresh = 0 <= age <= MAX_AGE
         listed = policy['listed'] if fresh else []
-        entry = decisions[key] = dict(current=route, region=area, target=None,
+        entry = decisions[key] = dict(current=None if multiple else route, region=area, target=None,
+                                      endpoints={h: (t, current(t)) for h, t in endpoints.items()} if multiple else {},
                                       state=observed['state'], reviewed=policy['reviewed'],
                                       support=('stale' if not fresh else 'listed' if area in listed else
                                                'unlisted' if area in policy['unlisted'] else 'unknown'))
-        if desired == 'keep':
+        if observed['state'] in ('drift', 'unresolved'):
+            entry['reason'] = observed['state']
+        elif desired == 'keep':
             entry['reason'] = 'keep'
-        elif observed['state'] in ('managed_elsewhere', 'unresolved', 'drift'):
+        elif observed['state'] == 'managed_elsewhere':
             entry['reason'] = observed['state']
         elif not fresh:
             entry['reason'] = 'stale'

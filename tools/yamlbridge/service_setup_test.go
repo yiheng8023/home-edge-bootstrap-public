@@ -29,6 +29,74 @@ func setupRequest(names ...string) serviceSetupRequest {
 	}
 	return r
 }
+
+func TestServiceSetupShellCrashBoot(t *testing.T) {
+	// Reproduce the list indentation of ShellCrash 1.9.4 clash_modify.sh.
+	// Only "- name:" and "- {name:" start groups. Other dashes start children.
+	for _, indent := range []string{"", "  ", "    "} {
+		out, err := buildServiceSetup(setupRequest("gemini", "openai", "anthropic"), []byte(setupFixture), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		boot := "proxy-groups:\n"
+		for _, line := range strings.Split(string(out["groups.yaml"]), "\n") {
+			line, _, _ = strings.Cut(line, "#")
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			pad := "  "
+			if strings.HasPrefix(line, "- name: ") || strings.HasPrefix(line, "- {name: ") {
+				pad = ""
+			} else if strings.HasPrefix(line, "- ") {
+				pad = "    "
+			}
+			boot += indent + pad + line + "\n"
+		}
+		boot += indent + "- name: Native\n" + indent + "  type: select\n" + indent + "  proxies: [DIRECT]\n"
+		var assembled, runtime struct {
+			Groups []map[string]any `yaml:"proxy-groups"`
+		}
+		if err := yaml.Unmarshal([]byte(boot), &assembled); err != nil {
+			t.Fatalf("boot merge failed at indent %d: %v", len(indent), err)
+		}
+		if err := yaml.Unmarshal(out["runtime.yaml"], &runtime); err != nil || len(assembled.Groups) != 7 ||
+			!reflect.DeepEqual(assembled.Groups[:6], runtime.Groups[1:]) {
+			t.Fatal("boot merge changed service groups")
+		}
+	}
+}
+func TestServiceSetupLegacyBootOrderAndLossyMembers(t *testing.T) {
+	req := setupRequest("gemini")
+	out, err := buildServiceSetup(req, []byte(setupFixture), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := []byte(`# home-edge-service:v1:gemini
+- include-all: true
+  name: Edge-gemini
+  proxies: [Edge-gemini-Auto, JP private]
+  type: select
+# home-edge-service:v1:gemini
+- include-all: true
+  name: Edge-gemini-Auto
+  proxies: [JP private]
+  type: select
+`)
+	if _, err := buildServiceSetup(setupRequest("openai"), []byte(setupFixture), old, out["rules.yaml"]); err == nil {
+		t.Fatal("another service silently reactivated a broken overlay")
+	}
+	fixed, err := buildServiceSetup(req, []byte(setupFixture), old, out["rules.yaml"])
+	if err != nil || !bytes.Equal(fixed["groups.yaml"], out["groups.yaml"]) {
+		t.Fatalf("explicit reconfiguration failed to migrate intact group pair: %v", err)
+	}
+	bad := strings.ReplaceAll(setupFixture, "JP private", "JP#2")
+	req.Services[0].InitialNode = "JP#2"
+	if _, err := buildServiceSetup(req, []byte(bad), nil, nil); err == nil {
+		t.Fatal("boot would truncate a member at the comment delimiter")
+	}
+}
+
 func TestServiceSetupIsolationAndPreservation(t *testing.T) {
 	raw := []byte(setupFixture)
 	before := append([]byte(nil), raw...)

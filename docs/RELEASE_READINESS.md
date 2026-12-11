@@ -21,6 +21,10 @@ data, third-party license materials, archive-content review, host-platform execu
 release-specific SBOM and manifest. Those checks apply to the concrete artifact, not to source-tree
 readiness alone.
 
+## v0.1.14 limited distribution contract
+
+Retain the earlier gates. Check per-domain reporting, drift warnings under keep, subscription reference and membership checks, and group structure after ShellCrash reindentation. Verify archives, boot replay, actual restarts and signed-in send/receive separately.
+
 ## v0.1.13 limited distribution contract
 
 Retain prior gates. Verify deployment rejects malformed targets before connecting, preserves initializing writer locks and transaction markers, uses verified SSH pins, and distinguishes host CI, archive evidence and device adoption.

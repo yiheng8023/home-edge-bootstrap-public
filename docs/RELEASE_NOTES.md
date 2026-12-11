@@ -2,10 +2,37 @@
 
 [简体中文](zh-CN/RELEASE_NOTES.md) · [Home](../README.md)
 
-## Unreleased
+## v0.1.14 (2026-12-11)
 
 - Use **A** to inspect per-service routes, save region preferences and review official lists. Confirm one service at a time and restore the previous managed rules when needed.
 - Subscription refresh stops on removed rule targets and newly empty automatic groups. Claude's separate service profile adds its asset domain. An intact legacy block can migrate on the next explicit setup.
+- Fix a ShellCrash 1.9.4 startup failure that could discard custom rules. Independent service groups start with `name`. Setup checks group membership after a simulated boot merge. The menu lists per-domain routes and warns about stored rule drift even with `keep`.
+
+See the [service routing guide](SERVICE_ROUTING.md). On existing devices refresh the router parser and review earlier overrides and manual selections separately. Downloading this release leaves deployed routes untouched. Bundled core and ShellCrash versions are unchanged.
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.14-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.14-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.14-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.14-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.32-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/mihomo-v1.19.32-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.14-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.14-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.14-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.14-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.32-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
 
 ## v0.1.13 (2026-11-28)
 

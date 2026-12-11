@@ -232,11 +232,50 @@ func setupNewGroups(s setupService) []*yaml.Node {
 	if s.Mode == "manual" {
 		order = []string{s.InitialNode, base + "-Auto"}
 	}
-	outer := setupNode(map[string]any{"name": base, "type": "select", "proxies": order, "include-all": true})
-	auto := setupNode(map[string]any{"name": base + "-Auto", "type": "select", "proxies": []string{s.InitialNode}, "include-all": true})
-	outer.HeadComment = setupGroupMarker(s.Name)
-	auto.HeadComment = setupGroupMarker(s.Name)
-	return []*yaml.Node{outer, auto}
+	group := func(name string, children []string) *yaml.Node {
+		n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", HeadComment: setupGroupMarker(s.Name)}
+		// ShellCrash uses "- name:" to distinguish groups from their members.
+		// Encoding a Go map sorts include-all first and breaks the boot merge.
+		setupSet(n, "name", setupScalar(name))
+		setupSet(n, "type", setupScalar("select"))
+		setupSet(n, "proxies", setupNode(children))
+		setupSet(n, "include-all", setupNode(true))
+		return n
+	}
+	return []*yaml.Node{group(base, order), group(base+"-Auto", []string{s.InitialNode})}
+}
+
+// Check the persistent overlay after ShellCrash 1.9.4 strips comments and
+// reindents it. A valid standalone document can still lose an entire overlay
+// on boot. Refuse a lossy merge before the transaction can touch the router.
+func setupBootGroups(groups *yaml.Node, raw []byte) error {
+	var merged strings.Builder
+	merged.WriteString("proxy-groups:\n")
+	for _, line := range strings.Split(string(raw), "\n") {
+		line, _, _ = strings.Cut(line, "#")
+		line = strings.TrimLeft(line, " ")
+		switch {
+		case line == "":
+			continue
+		case strings.HasPrefix(line, "- name: "), strings.HasPrefix(line, "- {name: "):
+			merged.WriteString("  ")
+		case strings.HasPrefix(line, "- "):
+			merged.WriteString("      ")
+		default:
+			merged.WriteString("    ")
+		}
+		merged.WriteString(line + "\n")
+	}
+	merged.WriteString("  - {name: Native, type: select, proxies: [DIRECT]}\n")
+	var boot struct {
+		Groups []any `yaml:"proxy-groups"`
+	}
+	var expected []any
+	if groups.Decode(&expected) != nil || yaml.Unmarshal([]byte(merged.String()), &boot) != nil ||
+		len(boot.Groups) != len(expected)+1 || !reflect.DeepEqual(boot.Groups[:len(expected)], expected) {
+		return errors.New("group overlay cannot survive ShellCrash startup merge")
+	}
+	return nil
 }
 func setupRuntimeRules(seq *yaml.Node, services []setupService, selected map[string]bool) error {
 	kept := []*yaml.Node{}
@@ -536,6 +575,9 @@ func buildServiceSetup(req serviceSetupRequest, runtimeRaw, groupsRaw, rulesRaw 
 	groupsOut, err := yaml.Marshal(groups)
 	if err != nil {
 		return nil, errors.New("cannot encode group setup")
+	}
+	if err := setupBootGroups(groups, groupsOut); err != nil {
+		return nil, err
 	}
 	return map[string][]byte{"runtime.yaml": runtimeOut, "groups.yaml": groupsOut, "rules.yaml": rulesOut}, nil
 }

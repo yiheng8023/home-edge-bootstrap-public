@@ -2,10 +2,37 @@
 
 [English](../RELEASE_NOTES.md) · [首页](../../README.zh-CN.md)
 
-## 未发布
+## v0.1.14（2026-12-11）
 
 - 主菜单增加 **A**。按服务检查线路、保存地区偏好、核对官方列表，确认后仅变更选中的服务。新增一次受管规则回退。
 - 订阅合并遇到规则引用的节点消失或自动组被清空时保留原配置。Claude 独立服务组增加资源域名，旧版完整规则块可在下次显式配置时迁移。
+- 修复 ShellCrash 1.9.4 在启动时可能丢弃自定义规则的问题。独立服务组以 `name` 开头，写入前模拟启动合并并核对组成员。不同域名走不同线路时，菜单逐项列出。即使选择 `keep`，仍提示持久规则与运行规则的差异。
+
+更新项目后请先查看[服务分流指南](SERVICE_ROUTING.md)。已有设备需更新路由端解析器，并单独核对旧覆盖和手动选择。下载发行包不会重写现有线路，离线内核与 ShellCrash 版本未变。
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.14-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.14-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.14-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.14-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/home-edge-bootstrap-v0.1.14-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.32-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/mihomo-v1.19.32-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.14/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.14-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.14-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.14-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.14-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.32-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
 
 ## v0.1.13（2026-11-28）
 
