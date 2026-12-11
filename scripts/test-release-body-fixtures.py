@@ -188,6 +188,22 @@ def assert_version_neutral_build_guidance(notes_root: pathlib.Path, surface: str
             )
 
 
+def assert_public_contract_links(notes_root: pathlib.Path) -> None:
+    """Check the versioned headings used by the two release-readiness guides."""
+    for directory in ("docs", "docs/zh-CN"):
+        folder = notes_root / directory
+        contract = (folder / "PUBLIC_RELEASE.md").read_text(encoding="utf-8")
+        readiness = (folder / "RELEASE_READINESS.md").read_text(encoding="utf-8")
+        # These headings use plain version numbers and words in both languages.
+        headings = {
+            re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+            for title in re.findall(r"^## (v\d+\.\d+\.\d+ .+)$", contract, re.MULTILINE)
+        }
+        for target in LINK_RE.findall(readiness):
+            if target.startswith("PUBLIC_RELEASE.md#v") and target.partition("#")[2] not in headings:
+                fail(f"{directory}/RELEASE_READINESS.md links to a missing section: {target}")
+
+
 def git(root: pathlib.Path, *arguments: str) -> None:
     result = subprocess.run(
         ["git", "-C", str(root), *arguments],
@@ -274,6 +290,8 @@ def exercise(root: pathlib.Path, notes_root: pathlib.Path, surface: str) -> None
     if not renderer.is_file():
         fail("release body renderer is missing")
     assert_version_neutral_build_guidance(notes_root, surface)
+    if surface == "public":
+        assert_public_contract_links(notes_root)
 
     documents = (
         notes_root / "docs/RELEASE_NOTES.md",

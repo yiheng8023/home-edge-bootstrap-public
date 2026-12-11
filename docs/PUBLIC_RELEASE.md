@@ -112,6 +112,12 @@ the same new tag. A correction to an existing body must explicitly name a later 
 
 ## v0.1.12 Limited Acceptance Contract
 
+Keep the v0.1.11 checks below. Verify client proxy and gateway detection on each supported host,
+including cases where DNS or route evidence is missing. See the [release readiness guide](RELEASE_READINESS.md)
+for the checks added in this and later versions.
+
+## v0.1.11 Limited Acceptance Contract
+
 Retain v0.1.10 and earlier gates. Bind Linux, macOS, Windows and subscription-behavior CI to the final public source commit, then verify its concrete nine-asset set, labels, checksums and bilingual release links. Native deployment, source CI, archive verification and publication receipts are separate evidence; this document does not establish any of them.
 
 Verify the policy and driver/observer boundaries in [Service routing](SERVICE_ROUTING.md): per-service ownership, preservation of unrelated routes, unknown/manual/capability degradation and isolated-core cancellation/cleanup. For automatic Mihomo control, require the v1.19.34 inline-only controlled-reload binding, fresh configuration observations and continuous instance identity. Missing or drifted bindings, external reloads and proxy-provider targets do not authorize selection. The controller uses guarded reads, without atomic CAS.

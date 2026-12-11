@@ -100,6 +100,11 @@ Release 正文，历史下载矩阵会混入当前发布，相对链接也可能
 
 ## v0.1.12 有限验收合同
 
+保留下方 v0.1.11 的检查要求。在各支持平台验证客户端代理与网关检测，覆盖缺少 DNS 或路由证据的情况。
+本版及后续版本新增的检查见[发布就绪指南](RELEASE_READINESS.md)。
+
+## v0.1.11 有限验收合同
+
 保留 v0.1.10 及更早门禁。Linux、macOS、Windows 与 subscription-behavior CI 必须绑定最终公开源码提交，再核验其具体九资产、标签、摘要及双语发行链接。原生部署、源码 CI、归档验证与发布收据分别成立；本文不构成其中任何一项证据。
 
 核验[服务路由](SERVICE_ROUTING.md)中的策略与 driver／observer 边界：每服务所有权、保留无关路线、unknown／manual／能力降级及隔离 core 的取消与清理。自动 Mihomo 控制必须具备 v1.19.34 inline-only 受控 reload 绑定、新的配置观测与持续实例身份。绑定缺失或漂移、外部 reload 以及 proxy-provider 目标均不授权选择。controller 采用守卫读取，不具备原子 CAS。
