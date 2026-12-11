@@ -27,7 +27,7 @@ integration; this change does not claim complete separation of all existing devi
 
 The main menu shows this repository’s GitHub URL at the top. Open it with your terminal’s link gesture or copy the address. Colored labels and braces group actions on the left. Below 70 columns or with redirected output, the menu uses a compact single column. Set `NO_COLOR=1` or pass `--no-color` (PowerShell `-NoColor`) to suppress colors and link escapes. Shortcuts stay the same. `A → 4` shows routes and recent results. `A → 8` runs anonymous checks for configured services.
 
-Numbered actions run from 1 to 9, with 0 to exit.
+These keys apply to the main menu. Number keys can have different meanings in submenus.
 
 | Choice | Action |
 |---|---|
@@ -48,16 +48,17 @@ Help choices are **1 Getting started, 2 Safety, 3 Recovery, 4 Actual documents,
 2 Decommission this project, 0 Back**. `R` keeps its old direct route to the project refresh
 plan. Command-line `--help` / `-Help` still prints full help without entering a menu.
 
-In either submenu, `0` returns one level; EOF exits the whole guide. Empty input only redraws
-the current menu. Invalid input reports that menu's available choices. After an action fails,
-read its reason and recovery hint before choosing another action; navigation does not turn
-that failure into success. Help, language and menu navigation do not contact the network,
+Enter `0` to go back one level. In AI service routing, `H` or `?` shows guide and configuration paths.
+There, `6` opens the restore review. Writing requires `APPLY`.
+End of input (EOF) in the main, help or maintenance menu exits the guide.
+After a failure, review the recovery hint. Navigation preserves the failure status. Help, language and menu navigation do not contact the network,
 open programs or write project content. The documents page lists only files actually present
 in the running copy; a public projection does not acquire an omitted private RUNBOOK.
 
-Every menu exposes the bilingual `Language / 语言` entry. `9` / `L` / `language` switches
-immediately, keeps the current page, router and selected session, and writes no global language
-setting. Initial language is selected in this order:
+Enter `L` in any menu to switch languages. The main, help and maintenance menus also accept
+`9` and `language` and keep the current page, router and session. The AI routing menu has its own
+language selection. Returning restores the main menu language. No switch changes global settings.
+The guide picks its initial language in the following order.
 
 1. Explicit `--lang` / `-Language` (`zh-CN` or `en`); another explicit value is rejected.
 2. Valid `HOME_EDGE_LANGUAGE` (`zh-CN` or `en`); an invalid environment hint is ignored.

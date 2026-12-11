@@ -50,7 +50,7 @@ In the extracted folder or clone, find the level containing `PROJECT`, `README` 
 
 If macOS requests source confirmation, verify the download source and use the system's Open flow. If execution permission was not retained, use Terminal. Linux desktop script associations vary: when Run in Terminal is unavailable, open a terminal, type `sh ` (including the space), drag `start.sh` into it and press Enter. The same fallback works on macOS; neither requires `cd` first.
 
-The initial language follows the explicit option, a valid HOME_EDGE_LANGUAGE hint, then the system UI language. Without language information, it falls back to Chinese. Type **L**, **language** or **9** at any menu to switch Chinese/English and stay on that page; see [language rules](docs/LAUNCHER.md). For advanced arguments use a full path, such as `& "C:\actual-project-folder\start.cmd" -Language en` on Windows or `sh "/actual-project-folder/start.sh" --lang en` on macOS/Linux. Dragging the file into a terminal inserts its path. On Windows, typing `powershell` into the project folder's Explorer address bar also opens the terminal in that folder.
+The initial language follows the explicit option, a valid HOME_EDGE_LANGUAGE hint, then the system UI language. Without language information, it falls back to Chinese. For advanced arguments use a full path, such as `& "C:\actual-project-folder\start.cmd" -Language en` on Windows or `sh "/actual-project-folder/start.sh" --lang en` on macOS/Linux. Dragging the file into a terminal inserts its path. On Windows, typing `powershell` into the project folder's Explorer address bar also opens the terminal in that folder.
 
 ### Git clone: know the location and start the guide
 
@@ -91,13 +91,13 @@ For absent Git, offline access, missing desktops/tools/permissions or uninstalle
 
 ### Help, language and an existing installation
 
-The menu shows **1–9** in order: 1–3 common actions, 4–6 tools/help, 7 maintenance, 8 local entry and 9 language. **6 / H / ? / help** opens the help submenu. **0** exits from the main menu or returns from a submenu; EOF exits the whole guide. Help, language and navigation perform no network access or project writes, and language switching keeps the router/session. See the [launcher contract](docs/LAUNCHER.md) for the full menu and actual document paths.
+Enter **H** for help or **L** to switch languages. **0** goes back one level or exits from the main menu. To review or change AI service routing, enter **A** from the main menu.
 
 Choose **1** to start or resume using fresh selected-router/path evidence; existing project content defaults to diagnosis and session reuse. Recognized presence is not health acceptance. Only positive absence permits initial deployment; unknown ownership, foreign content, links or an invalid probe block it.
 
 **7 → 1** refreshes this project; the old **R** shortcut still opens its refresh plan directly. Review the target, plan and `<project-path>.prev` backup, which may replace an older backup, then type exact **REPLACE** and **APPLY**. Runtime/core assets stay in place, but managed integration/configuration may change. **7 → 2** reviews project decommission, which requires **DECOMMISSION** to apply.
 
-Reported project/directory/tool degradation blocks affected actions while help, language and exit remain available. Restore the reported condition before retrying; detailed boundaries are in the [launcher contract](docs/LAUNCHER.md).
+If a tool or project folder is missing, follow the prompt and try again. See the [full menu and recovery instructions](docs/LAUNCHER.md).
 
 On macOS and Linux, local verification requires Python 3. The `python3` command is accepted; `python` is accepted only when it points to Python 3. Python 2 is unsupported.
 
