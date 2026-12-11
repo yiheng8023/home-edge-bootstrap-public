@@ -105,7 +105,7 @@ trap 'exit 130' HUP INT TERM
 printf '%s' '__REQUEST_B64__' | base64 -d >"$work/request"
 action=$(jq -er '.action' "$work/request")
 case "$action" in
-  inspect) ;;
+  inspect|watch) ;;
   apply|restore)
     mkdir "$lock" 2>/dev/null || fail busy
     held=1
@@ -114,6 +114,14 @@ case "$action" in
     date +%s >"$lock/started_at" ;;
   *) fail request ;;
 esac
+if [ "$action" = watch ]; then
+  observer=/jffs/scripts/home-edge-service-health.sh
+  [ -f "$observer" ] && [ ! -L "$observer" ] && [ -f "$state/service-watch.json" ] || fail watch_not_configured
+  sh "$observer" --watch >"$work/observation" 2>/dev/null || fail watch_unavailable
+  jq -e '.mode=="observe" and .account_verified==false and .egress_bound==false' "$work/observation" >/dev/null || fail watch_unverified
+  echo observed
+  exit 0
+fi
 jq -nr --rawfile key "$secret" '($key|rtrimstr("\n")) as $s |
   if ($s|length)>0 and ($s|test("[\r\n\u0000]")|not) then "header = "+(("Authorization: Bearer "+$s)|tojson)
   else error("invalid controller") end' >"$work/auth"
@@ -153,9 +161,22 @@ as_rules() {
 as_rules "$work/old" >"$work/oldrules"
 jq -e --slurpfile prior "$work/oldrules" '.[:($prior[0]|length)]==$prior[0]' "$work/rules" >/dev/null || fail runtime_drift
 if [ "$action" = inspect ]; then
+  # Display only a fresh summary for the current watch definition. No response
+  # content, custom host names or registration data are sent to the menu.
+  observed=/tmp/home-edge-service-health/watch.json
+  echo '[]' >"$work/watch"
+  if [ -f "$state/service-watch.json" ] && [ ! -L "$state/service-watch.json" ] &&
+     [ -f "$observed" ] && [ ! -L "$observed" ] && [ "$(wc -c <"$observed")" -le 65536 ]; then
+    jq -ce --arg digest "$(hash "$state/service-watch.json")" --argjson now "$(date +%s)" '
+      select(.schema_version==1 and .mode=="observe" and .config_sha256==$digest and
+        .account_verified==false and .egress_bound==false and (.observed_at|type)=="number" and
+        .observed_at<=$now and $now-.observed_at<=1800) |
+      .services[:8]|map({name,probe_state,probe_reason,dependencies:[.dependencies[:3][]|.reason]})' \
+      "$observed" >"$work/watch" 2>/dev/null || echo '[]' >"$work/watch"
+  fi
   # No subscription URLs, source YAML, connection history or credentials leave the router.
-  jq -c --arg snapshot_hash "$snapshot_hash" --slurpfile graph "$work/nodes" --slurpfile meta "$work/meta" --rawfile overlay "$work/custom" '
-    {snapshot_hash:$snapshot_hash,nodes:$graph[0],managed:$meta[0].current,previous:$meta[0].previous,
+  jq -c --arg snapshot_hash "$snapshot_hash" --slurpfile watch "$work/watch" --slurpfile graph "$work/nodes" --slurpfile meta "$work/meta" --rawfile overlay "$work/custom" '
+    {snapshot_hash:$snapshot_hash,watch:$watch[0],nodes:$graph[0],managed:$meta[0].current,previous:$meta[0].previous,
      overlay:($overlay|split("\n")|map(select(test("^ *- +DOMAIN(-SUFFIX)?,[^,]*(claude|anthropic|openai|chatgpt|oaistatic|oaistatsig|oaiusercontent|gemini|bard|aistudio|generativelanguage)"))|sub("^ *- +";""))),
      rules:map(select(.type|IN("Match","DomainKeyword","DomainSuffix","Domain","RuleSet","GeoSite","DomainRegex","DomainWildcard","AND","OR","NOT","SubRules"))|[.type,.payload,.proxy])}' "$work/rules"
   exit 0

@@ -91,6 +91,7 @@ func run(args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println("yamlbridge decode|encode INPUT NEW_OUTPUT")
 		fmt.Println("yamlbridge service-probe REQUEST NEW_REPORT")
+		fmt.Println("yamlbridge service-watch REQUEST NEW_REPORT")
 		fmt.Println("yamlbridge service-health REQUEST NEW_REPORT")
 		fmt.Println("yamlbridge service-health-validate REQUEST NEW_VALIDATED_REQUEST")
 		fmt.Println("yamlbridge core-test REQUEST NEW_REPORT")
@@ -101,6 +102,8 @@ func run(args []string) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "service-watch":
+			return runServiceWatch(args[1:])
 		case "service-health":
 			return runServiceHealth(args[1:])
 		case "service-health-validate":

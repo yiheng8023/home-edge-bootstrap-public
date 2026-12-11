@@ -2,6 +2,37 @@
 
 [English](../RELEASE_NOTES.md) · [首页](../../README.zh-CN.md)
 
+## v0.1.15（2026-12-11）
+
+- 主菜单将操作按左侧彩色括号分组，顶部提供本仓 GitHub 链接。窄窗口和纯文本终端保留全部快捷键。
+- **A → 4** 查看近期业务检查，**A → 8** 主动检查。现有 HTTP/S 代理可独立观察 Gemini、ChatGPT、Claude 和自定义服务，无需专用策略组。检查入口与后端响应，不验证登录后对话，也不改变手动选择。
+
+已有设备需更新路由器上的工具与脚本，再按[分流指南](SERVICE_ROUTING.md)配置观察。自动修复仍需独立授权和可验证的出口。离线内核与 ShellCrash 版本未变。
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.15-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/home-edge-bootstrap-v0.1.15-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.15-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/home-edge-bootstrap-v0.1.15-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.15-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/home-edge-bootstrap-v0.1.15-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.15-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/home-edge-bootstrap-v0.1.15-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.32-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/mihomo-v1.19.32-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.15/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.15-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.15-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.15-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.15-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.32-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
+
 ## v0.1.14（2026-12-11）
 
 - 主菜单增加 **A**。按服务检查线路、保存地区偏好、核对官方列表，确认后仅变更选中的服务。新增一次受管规则回退。

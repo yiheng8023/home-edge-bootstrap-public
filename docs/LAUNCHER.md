@@ -25,14 +25,16 @@ integration; this change does not claim complete separation of all existing devi
 
 ## Menu, local help and language
 
-The numbered, line-driven menu uses plain text without ANSI control sequences. It lists 1–9 in order:
+The main menu shows this repository’s GitHub URL at the top. Open it with your terminal’s link gesture or copy the address. Colored labels and braces group actions on the left. Below 70 columns or with redirected output, the menu uses a compact single column. Set `NO_COLOR=1` or pass `--no-color` (PowerShell `-NoColor`) to suppress colors and link escapes. Shortcuts stay the same. `A → 4` shows routes and recent results. `A → 8` runs anonymous checks for configured services.
+
+Numbered actions run from 1 to 9, with 0 to exit.
 
 | Choice | Action |
 |---|---|
 | 1 | Start or resume guided bootstrap |
 | 2 | Run read-only diagnosis; a configured router may be contacted |
 | 3 | View saved session state and next-action hints |
-| A | [AI service routing](SERVICE_ROUTING.md) · Python 3.9+ · 4 inspects, 2 and 5 can save locally, 1, 6 and 7 require APPLY for router changes, 0 returns |
+| A | [AI service routing](SERVICE_ROUTING.md) · Python 3.9+ · 4 reads status, 8 checks online anonymously, 2 and 5 can save locally, 1, 6 and 7 require APPLY for router changes, 0 returns |
 | 4 | Verify the offline runtime bundle |
 | 5 | Export a redacted local support bundle |
 | 6 / H / ? / help | Open the local help submenu |

@@ -46,6 +46,8 @@ The TUI exposes local bilingual help and a session-only language switch independ
 
 ### Product-neutral service-health decisions and concrete adapters
 
+`service-watch` separates protocol observation from control registration. An explicit HTTP/S proxy follows its own rules. Custom hosts yield transport evidence and built-in profiles can additionally classify entry pages. The observer has no controller, selection or repair journal authority. Recent observations are displayed in the menu and cannot authorize either a route proposal or a repair.
+
 The existing service-health driver and the HTTP proxy observer both call the same pure
 `healthpolicy.Decide` package. That package
 accepts service/route/version identifiers, observations, time, prior memory, required evidence scope

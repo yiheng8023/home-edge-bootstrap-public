@@ -238,6 +238,73 @@ show_language_row() {
   if [ "$language" = en ]; then current_language=English; else current_language=中文; fi
   printf '9. Language / 语言 (English / 中文; current / 当前: %s) [L / language]\n' "$current_language"
 }
+# Use fixed display columns for the two translations. POSIX printf widths count
+# bytes in some shells, so Chinese padding is explicit.
+show_home() {
+  home_wide=0; home_color=0; home_link=0
+  if [ -t 1 ] && [ "${TERM:-}" != dumb ]; then
+    home_cols=$(stty size 2>/dev/null </dev/tty | awk '{print $2}') || home_cols=
+    case "$home_cols" in ''|0|*[!0-9]*) home_cols=${COLUMNS:-80} ;; esac
+    case "$home_cols" in ''|*[!0-9]*) home_cols=80 ;; esac
+    if [ "$home_cols" -ge 70 ]; then home_wide=1; fi
+    if [ "$no_color" = 0 ] && [ -z "${NO_COLOR:-}" ]; then
+      home_color=1
+      case "${TERM_PROGRAM:-}:${WT_SESSION:-}:${VTE_VERSION:-}:${TERM:-}" in
+        iTerm.app:*|WezTerm:*|vscode:*|*:*?*:*:*|*:*:*?*:*|*:*:*:xterm-kitty) home_link=1 ;;
+      esac
+    fi
+  fi
+  home_url=https://github.com/yiheng8023/home-edge-bootstrap-public
+  if [ -f "$repo/config/project-github.txt" ]; then
+    home_candidate=$(sed -n '1s/\r$//;1p' "$repo/config/project-github.txt" 2>/dev/null)
+    if [ "$home_candidate" = "${home_url%-public}" ]; then home_url=$home_candidate; fi
+  fi
+  heb_ui_text '# Home Edge 引导器' '# Home Edge Guide'
+  if [ "$home_link" = 1 ]; then
+    printf 'GitHub  \033]8;;%s\033\\%s\033]8;;\033\\\n' "$home_url" "$home_url"
+  else printf 'GitHub  %s\n' "$home_url"; fi
+  if [ "$language" = en ]; then
+    home_pad='                   '; home_current=English
+  else home_pad='          '; home_current=中文; fi
+  home_group 96 '常用操作' 'Common actions' '  ' '     '
+  home_row '⎧' '1. 开始或接续引导式配置' '1. Start or resume guided bootstrap'
+  home_row '⎨' '2. 运行只读诊断' '2. Run read-only diagnosis'
+  home_row '⎪' '3. 查看当前配置会话状态' '3. View current bootstrap session state'
+  home_row '⎩' 'A. AI 服务分流与健康检查 >' 'A. AI service routing and health >'
+  home_group 92 '工具与帮助' 'Tools and help' '' '     '
+  home_row '⎧' '4. 验证离线运行包' '4. Verify offline runtime bundle'
+  home_row '⎨' '5. 导出脱敏支持包' '5. Export a redacted support bundle'
+  home_row '⎩' '6. 帮助 > [H / ? / help]' '6. Help > [H / ? / help]'
+  home_group 93 '维护与偏好' 'Maintenance & prefs' '' ''
+  home_row '⎧' '7. 项目维护 >' '7. Project maintenance >'
+  home_row '⎨' '8. 创建或更新桌面快捷方式' '8. Create or refresh a local desktop launcher'
+  if [ "$home_wide" = 1 ]; then
+    home_row '⎩' "9. Language / 语言  [L]  ·  $home_current" "9. Language / 语言  [L]  ·  $home_current"
+    printf '%s   ' "$home_pad"
+  else show_language_row; fi
+  heb_ui_text '0. 不做修改并退出' '0. Exit without changes'
+  if [ "$home_wide" = 1 ]; then
+    heb_ui_text 'R: 刷新项目，确认步骤见 7' 'R: Refresh project. See 7 for confirmations.'
+  else
+    heb_ui_text 'R: 刷新本项目快捷键（确认及影响见项目维护）' 'R: Project refresh shortcut (confirmations and effects in maintenance)'
+  fi
+}
+home_group() {
+  home_hue=$1
+  if [ "$language" = en ]; then home_label=$3; home_tail=$5; else home_label=$2; home_tail=$4; fi
+  if [ "$home_wide" = 0 ]; then printf '%s\n' "$home_label"; fi
+}
+home_row() {
+  if [ "$home_wide" = 1 ]; then
+    if [ "$1" = '⎨' ]; then
+      if [ "$home_color" = 1 ]; then printf '\033[1;%sm%s\033[0m' "$home_hue" "$home_label"
+      else printf '%s' "$home_label"; fi
+      printf '%s' "$home_tail"
+    else printf '%s' "$home_pad"; fi
+    if [ "$home_color" = 1 ]; then printf ' \033[95m%s\033[0m ' "$1"; else printf ' %s ' "$1"; fi
+  fi
+  heb_ui_text "$2" "$3"
+}
 show_menu() {
   if [ "$menu_page" = help ]; then
     heb_ui_text 'Home Edge 本地帮助 / 帮助菜单' 'Home Edge local help / Help menu'
@@ -251,31 +318,14 @@ show_menu() {
     heb_ui_text '1. 刷新本项目 [R]：需 REPLACE 再 APPLY，可能更新策略、集成与配置及替换旧备份' '1. Refresh this project [R]: REPLACE then APPLY; may change policy, integration, configuration and replace an older backup'
     heb_ui_text '2. 项目退出：需 DECOMMISSION，按计划移除项目受管内容' '2. Decommission: DECOMMISSION removes project-managed content per plan'
   else
-    heb_ui_text '# Home Edge 引导器' '# Home Edge Guide'
-    printf '\n'
-    heb_ui_text '常用操作' 'Common actions'
-    heb_ui_text '1. 开始或接续引导式配置' '1. Start or resume guided bootstrap'
-    heb_ui_text '2. 运行只读诊断' '2. Run read-only diagnosis'
-    heb_ui_text '3. 查看当前 bootstrap 会话状态' '3. View current bootstrap session state'
-    heb_ui_text 'A. AI 服务分流 >' 'A. AI service routing >'
-    printf '\n'
-    heb_ui_text '工具与帮助' 'Tools and help'
-    heb_ui_text '4. 验证离线运行时 bundle' '4. Verify offline runtime bundle'
-    heb_ui_text '5. 导出脱敏支持包' '5. Export a redacted support bundle'
-    heb_ui_text '6. 帮助 > [H / ? / help]' '6. Help > [H / ? / help]'
-    printf '\n'
-    heb_ui_text '维护与偏好' 'Maintenance and preferences'
-    heb_ui_text '7. 项目维护 >' '7. Project maintenance >'
-    heb_ui_text '8. 创建或更新本机桌面启动入口' '8. Create or refresh a local desktop launcher'
+    show_home
   fi
-  show_language_row
-  if [ "$menu_page" = main ]; then heb_ui_text '0. 不做修改并退出' '0. Exit without changes'
-  else heb_ui_text '0. 返回上一层' '0. Back'; fi
-  if [ "$menu_page" = main ]; then
-    heb_ui_text 'R: 刷新本项目快捷键（确认及影响见项目维护）' 'R: Project refresh shortcut (confirmations and effects in maintenance)'
-    choices='0-9, A'
-  elif [ "$menu_page" = help ]; then choices=0-5/9
-  else choices=0-2/9; fi
+  if [ "$menu_page" = main ]; then choices='0-9, A'
+  else
+    show_language_row
+    heb_ui_text '0. 返回上一层' '0. Back'
+    if [ "$menu_page" = help ]; then choices=0-5/9; else choices=0-2/9; fi
+  fi
   printf 'Select / 请选择 (%s, L: Language / 语言, H: Help / 帮助' "$choices"
   [ "$menu_page" = help ] || printf ', R'
   printf '): '

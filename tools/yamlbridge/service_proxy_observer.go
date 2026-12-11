@@ -35,19 +35,24 @@ func finishProxyObservation(result serviceProbeResult) serviceProbeResult {
 	return result
 }
 
+func validObservationProxy(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	port, portErr := strconv.Atoi(u.Port())
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate()) && portErr == nil && port >= 1 && port <= 65535
+}
+
 func serviceProxyObserver(ctx context.Context, profile, endpoint string, timeout time.Duration) (serviceProbeResult, error) {
 	result := serviceProbeResult{Profile: profile, State: "unknown", AccountVerified: false,
 		Adapter: "http-proxy-observe", RouteBinding: "proxy_endpoint_only", VerificationScope: "frontend_only"}
 	target, supported := probeTargets[profile]
-	u, err := url.Parse(endpoint)
-	if !supported || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return result, errors.New("invalid protocol observer request")
-	}
-	ip := net.ParseIP(u.Hostname())
-	port, portErr := strconv.Atoi(u.Port())
-	if ip == nil || (!ip.IsLoopback() && !ip.IsPrivate()) || portErr != nil || port < 1 || port > 65535 || timeout <= 0 || timeout > 30*time.Second {
+	if !supported || !validObservationProxy(endpoint) || timeout <= 0 || timeout > 30*time.Second {
 		return result, errors.New("observer requires an explicit local/private proxy endpoint")
 	}
+	u, _ := url.Parse(endpoint)
 	// Do not output the endpoint, embedded credentials, response body or account
 	// information. This opaque identity denotes only this proxy endpoint.
 	digest := sha256.Sum256([]byte(u.Scheme + "://" + u.Host))

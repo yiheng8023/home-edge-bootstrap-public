@@ -34,6 +34,24 @@ REASONS = {
 STATES = {'aligned': '规则一致', 'runtime_only': '未找到完整持久规则', 'split': '各域名走不同线路',
           'managed_elsewhere': '独立服务组', 'drift': '持久与运行规则不一致', 'unresolved': '无法确定'}
 SUPPORT = {'listed': '已列出', 'unlisted': '未列出', 'unknown': '未知', 'stale': '待更新'}
+WATCH_SIGNALS = {
+    'frontend_available': ('识别到网页入口', 'Frontend detected'),
+    'region_denied': ('明确拒绝当前地区', 'Region denied'),
+    'transport_failed': ('未收到 HTTP 响应', 'No HTTP response'),
+    'authentication_required': ('需要登录', 'Sign-in required'),
+    'browser_challenge': ('需要浏览器验证', 'Browser challenge'),
+    'rate_limited': ('请求受限', 'Rate limited'),
+    'service_error': ('服务端错误', 'Server error'),
+    'endpoint_responded': ('有 HTTP 响应', 'HTTP response received'),
+    'request_transport_failed': ('未收到 HTTP 响应', 'No HTTP response'),
+    'permission_or_policy_unknown': ('权限或策略未确认', 'Permission or policy unclear'),
+    'unknown': ('无法确认', 'Unknown'),
+}
+
+
+def observation_text(state, reason, zh):
+    key = state if state in ('frontend_available', 'region_denied', 'transport_failed') else reason
+    return WATCH_SIGNALS.get(key, WATCH_SIGNALS['unknown'])[0 if zh else 1]
 
 
 def prompt(message):
@@ -137,6 +155,14 @@ def show(args, facts, catalog, prefs):
               REASONS[item['reason']][0 if zh else 1])
         if item['target']:
             print('    →', item['target'], f"({item['target_region']})")
+    if facts.get('watch'):
+        print('最近 30 分钟内的匿名检查 · 入口 / 依赖（只读）' if zh else
+              'Anonymous checks within 30 minutes · entry / dependencies (read-only)')
+        for name, state, reason, *deps in facts['watch']:
+            signals = [observation_text(state, reason, zh), *(observation_text('', d, zh) for d in deps)]
+            print('   ', TITLES.get(name, name), ' / '.join(signals))
+    else:
+        print('暂无近期业务检查结果，见 A → 8。' if zh else 'No recent service checks. See A → 8.')
     print('地区来自名称和成员，仅供参考。域名规则和官方地区表不能证明账号或对话可用。'
           if zh else 'Region labels and rule matches are hints. They do not verify account access or generation.')
     return decisions
@@ -235,11 +261,11 @@ def main():
         ap.error('Use --review with explicit files')
     while True:
         print(('\nAI 服务分流\n1. 智能推荐与应用\n2. 设置或迁移偏好\n3. 保留现有分流并返回\n'
-               '4. 只读检查当前分流\n5. 复核官方地区资料（联网）\n6. 恢复上一版受管规则\n7. 移除单项服务覆盖\n0. 返回')
+               '4. 查看分流与最近的业务检查\n5. 复核官方地区资料（联网）\n6. 恢复上一版受管规则\n7. 移除单项服务覆盖\n8. 立即检查已配置的服务（匿名联网，不换线）\n0. 返回')
               if args.lang == 'zh-CN' else
               '\nAI service routing\n1. Review and apply recommendations\n2. Set portable preferences\n'
-              '3. Keep current routes and return\n4. Inspect active routes\n5. Review official regions (online)\n'
-              '6. Restore previous managed rules\n7. Remove one service override\n0. Back')
+              '3. Keep current routes and return\n4. Inspect active routes and recent checks\n5. Review official regions (online)\n'
+              '6. Restore previous managed rules\n7. Remove one service override\n8. Check configured services now (anonymous, no switching)\n0. Back')
         option = prompt('L. Language / 语言   H. Help / 帮助  > ').upper()
         if option in ('0', '3'):
             return
@@ -256,11 +282,20 @@ def main():
                 customize(args, catalog, prefs)
             elif option == '5':
                 review_regions(args, catalog, True)
-            elif option in ('1', '4', '6', '7'):
+            elif option in ('1', '4', '6', '7', '8'):
                 if not args.router:
                     args.router = prompt('路由器 / Router SSH (user@host) > ')
                 if args.router:
-                    review(args, catalog, prefs, {'1': 'apply', '4': 'status', '6': 'restore', '7': 'release'}[option])
+                    if option == '8':
+                        try:
+                            check(adapter.remote(args.router, {'action': 'watch'}).strip() == b'observed')
+                        except ValueError as exc:
+                            if 'watch_not_configured' not in str(exc):
+                                raise
+                            print('请先配置 service-watch.json，按 H 查看指南。' if args.lang == 'zh-CN'
+                                  else 'Configure service-watch.json first. Press H for the guide.')
+                            continue
+                    review(args, catalog, prefs, {'1': 'apply', '4': 'status', '6': 'restore', '7': 'release', '8': 'status'}[option])
         except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as e:
             error(e)
             args.router = None

@@ -207,6 +207,7 @@ if ($Apply -and $env:DEPLOY_STUB_WRITE_EXIT) { exit [int]$env:DEPLOY_STUB_WRITE_
   $BilingualPrompt = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("U2VsZWN0IC8g6K+36YCJ5oupICgwLTksIEEsIEw6IExhbmd1YWdlIC8g6K+t6KiALCBIOiBIZWxwIC8g5biu5YqpLCBSKTog"))
   $DangerousGroup = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("RGFuZ2Vyb3VzIGNoYW5nZXMgLyDljbHpmanlj5jmm7QgKDcgLyBSKTo="))
   foreach ($Menu in @($Default, $English)) {
+    if ($Menu.Output -notmatch '(?m)^GitHub  https://github.com/yiheng8023/home-edge-bootstrap-public\r?$' -or $Menu.Output.Contains([char]27) -or $Menu.Output -match '\r?\n\r?\n') { Fail 'missing project link, control characters or blank menu rows' }
     $MenuOrder = @([regex]::Matches($Menu.Output, '(?m)^([0-9])\. ') | ForEach-Object { $_.Groups[1].Value }) -join ' '
     if ($MenuOrder -ne '1 2 3 4 5 6 7 8 9 0') { Fail "menu actions are not ordered 1-9 with exit last" }
     if (-not $Menu.Output.Contains("9. Language / $BilingualLanguage (English / $ChineseLanguageName; current / ${CurrentLanguageLabel}:")) { Fail "language is not discoverable in both languages" }

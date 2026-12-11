@@ -153,6 +153,8 @@ for number in 1 2 3 4 5 6 7 8 9 0; do
   grep -Eq "^$number\\. " "$tmp/en.out" || fail "English menu missing action $number"
 done
 for menu_output in "$tmp/default.out" "$tmp/en.out"; do
+  sed -n '2p' "$menu_output" | grep -Eq '^GitHub  https://github.com/yiheng8023/home-edge-bootstrap-public$' || fail "missing project link in header"
+  if grep -Eq '^[[:space:]]*$' "$menu_output" || grep -Fq "$(printf '\033')" "$menu_output"; then fail "blank row or control code in plain menu"; fi
   menu_order=$(sed -n 's/^\([0-9]\)\. .*/\1/p' "$menu_output" | tr '\n' ' ')
   [ "$menu_order" = '1 2 3 4 5 6 7 8 9 0 ' ] || fail "menu actions are not ordered 1-9 with exit last"
   grep -Fq '9. Language / 语言 (English / 中文; current / 当前:' "$menu_output" || fail "language is not discoverable in both languages"

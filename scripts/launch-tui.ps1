@@ -103,8 +103,10 @@ try {
       Write-HomeEdgeRegistrationText $TargetFile "home-edge-bootstrap/target/v2`n$Resolved`n$CurrentIdentity`n" ([Text.UTF8Encoding]::new($false))
   }
   } finally { if ($LauncherLock) { Exit-HomeEdgeLauncherLock $LauncherLock } }
-  Write-Host "project_location_state=verified_structure"
-  Write-Host "project_dir=$Resolved"
+  if ([Console]::IsOutputRedirected) {
+    Write-Host "project_location_state=verified_structure"
+    Write-Host "project_dir=$Resolved"
+  }
   & (Join-Path $Resolved "scripts\tui.ps1") -Language $Language -Router $Router -NoColor:$NoColor -Version:$Version
   exit $LASTEXITCODE
 } catch {

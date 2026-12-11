@@ -80,7 +80,13 @@ def normalize(data):
                 'Compatible', 'Reject', 'Direct', 'Pass', 'RejectDrop', 'PassRule', 'LoadBalance') else 'leaf'
         graph[name] = dict(kind=kind, alive=node.get('alive') is True, now=node.get('now'),
                            members=node.get('all') or [], delay=node.get('delay', 0))
-    facts = dict(graph=graph, services={})
+    facts = dict(graph=graph, services={}, watch=[])
+    for row in (data.get('watch') or [])[:8]:
+        if not isinstance(row, dict) or not isinstance(row.get('dependencies'), list):
+            continue
+        fields = [row.get('name'), row.get('probe_state'), row.get('probe_reason'), *row['dependencies'][:3]]
+        if all(isinstance(x, str) and re.fullmatch('[a-z][a-z0-9_-]{0,47}', x) for x in fields):
+            facts['watch'].append(fields)
     for key, hosts in DOMAINS.items():
         targets = [first_target(data['rules'], h) for h in hosts + EXAMPLES.get(key, [])]
         persistent = {}

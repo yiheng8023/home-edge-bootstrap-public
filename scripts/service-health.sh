@@ -6,10 +6,11 @@ umask 077
 action=${1:---check}
 case "$action" in
   --help|-h)
-    echo 'usage: sh service-health.sh [--check|--run|--scheduled|--status|--status-env]'
+    echo 'usage: sh service-health.sh [--check|--run|--scheduled|--status|--status-env|--watch|--watch-status]'
+    echo '--watch follows the configured proxy rules, without selection or controller access.'
     echo '--check observes only; --run needs an explicitly configured auto mode.'
     exit 0 ;;
-  --check|--run|--scheduled|--status|--status-env) ;;
+  --check|--run|--scheduled|--status|--status-env|--watch|--watch-due|--watch-status) ;;
   *) echo 'service_health_state=invalid_action' >&2; exit 2 ;;
 esac
 here=$(CDPATH= cd "$(dirname "$0")" && pwd)
@@ -27,6 +28,38 @@ preflight=${HOME_EDGE_SERVICE_HEALTH_PREFLIGHT:-$here/home-edge-service-health-p
 case "$state_dir" in /tmp/?*) ;; *) echo 'service_health_state=unsafe_state_path' >&2; exit 1 ;; esac
 case "$state_dir" in *[!A-Za-z0-9_./-]*|*/../*|*/..|*/./*|*/.|*//*) exit 1 ;; esac
 [ ! -L "$state_dir" ] || exit 1
+watch=${HOME_EDGE_SERVICE_WATCH_CONFIG:-$state_root/service-watch.json}
+watch_report="$state_dir/watch.json"
+watch_hash() {
+  [ -f "$watch" ] && [ ! -L "$watch" ] || return 1
+  openssl dgst -sha256 "$watch" | awk 'length($NF)==64 {print $NF;ok=1} END{if(!ok)exit 1}'
+}
+watch_status() {
+  if [ ! -e "$watch" ]; then echo not_configured; return; fi
+  digest=$(watch_hash) || { echo needs_attention; return; }
+  if [ ! -f "$watch_report" ] || [ -L "$watch_report" ]; then echo not_observed; return; fi
+  "$JQ_BIN" -er --arg hash "$digest" --argjson now "$(date +%s)" '
+    if .config_sha256!=$hash or .mode!="observe" or .egress_bound!=false or .account_verified!=false or
+      (.observed_at|type)!="number" or .observed_at>$now or $now-.observed_at>1800 then "stale"
+    elif any(.services[]; .needs_attention==true) then "needs_attention"
+    elif (.services|length)>0 and all(.services[]; .probe_state=="frontend_available" and
+      all(.dependencies[]; .state=="http_response")) then "frontend_available"
+    else "unknown" end' "$watch_report" 2>/dev/null || echo unknown
+}
+if [ "$action" = --scheduled ] && [ -f "$watch" ]; then
+  # A missing/invalid watch must not disable an independent repair registration.
+  sh "$0" --watch-due || echo 'service_watch_state=check_failed' >&2
+  [ -f "$config" ] || exit 0
+fi
+if [ "$action" = --watch-status ] || { [ "$action" = --status ] && [ ! -f "$config" ] && [ -f "$watch" ]; }; then
+  observed=$(watch_status)
+  case "$observed" in
+    not_configured|not_observed|stale) echo "service_watch_state=$observed" ;;
+    *) [ -f "$watch_report" ] && [ ! -L "$watch_report" ] || exit 1
+       "$JQ_BIN" '{schema_version,observed_at,mode,route_binding,egress_bound,account_verified,services}' "$watch_report" ;;
+  esac
+  exit 0
+fi
 if [ "$action" = --status-env ]; then
   summary=not_observed
   if [ ! -f "$config" ]; then summary=not_configured
@@ -36,6 +69,14 @@ if [ "$action" = --status-env ]; then
       elif any(.services[]?; .pending==true or (.state|startswith("pending")) or .probe_state=="region_denied" or .probe_state=="transport_failed" or .state=="registration_invalid" or .state=="ownership_unverified") then "needs_attention"
       elif (.services|length)>0 and all(.services[]; .probe_state=="frontend_available") then "frontend_available"
       else "unknown" end' "$report" 2>/dev/null) || summary=unknown
+  fi
+  if [ -f "$watch" ]; then
+    observed=$(watch_status)
+    case "$summary:$observed" in
+      needs_attention:*|*:needs_attention) summary=needs_attention ;;
+      not_configured:*|frontend_available:*) summary=$observed ;;
+      *:stale) summary=stale ;;
+    esac
   fi
   case "$summary" in not_configured|not_observed|frontend_available|needs_attention|unknown|stale) ;; *) summary=unknown ;; esac
   printf 'service_health_state=%s\nservice_health_scope=frontend_only\n' "$summary"
@@ -47,6 +88,20 @@ if [ "$action" = --status ]; then
   else echo 'service_health_state=not_observed'; fi
   exit 0
 fi
+if [ "$action" = --check ] && [ ! -f "$config" ] && [ -f "$watch" ]; then action=--watch; fi
+case "$action" in
+  --watch|--watch-due)
+    config=$watch
+    [ -f "$watch" ] && [ ! -L "$watch" ] || { echo 'service_watch_state=not_configured'; exit 1; }
+    if [ "$action" = --watch-due ] && [ -f "$watch_report" ] && [ ! -L "$watch_report" ]; then
+      digest=$(watch_hash) || exit 1
+      if "$JQ_BIN" -e --arg hash "$digest" --argjson now "$(date +%s)" '
+        .config_sha256==$hash and (.observed_at|type)=="number" and
+        .observed_at<=$now and $now-.observed_at<600' "$watch_report" >/dev/null 2>&1; then
+        echo 'service_watch_state=not_due'; exit 0
+      fi
+    fi ;;
+esac
 if [ ! -f "$config" ]; then echo 'service_health_state=not_configured'; exit 0; fi
 if [ -z "$bridge" ] && [ -f "$here/home-edge-subscription-tools.sh" ] && [ ! -L "$here/home-edge-subscription-tools.sh" ]; then
   bridge=$(sh "$here/home-edge-subscription-tools.sh") || exit 1
@@ -79,6 +134,20 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
+case "$action" in
+  --watch|--watch-due)
+    "$bridge" service-watch "$watch" "$stage/watch.json" &
+    bridge_pid=$!
+    wait "$bridge_pid" || exit 1
+    bridge_pid=
+    digest=$(watch_hash) || exit 1
+    "$JQ_BIN" -e --arg hash "$digest" '.config_sha256==$hash and .mode=="observe" and
+      .egress_bound==false and .account_verified==false' "$stage/watch.json" >/dev/null || exit 1
+    [ ! -L "$watch_report" ] && [ ! -d "$watch_report" ] || exit 1
+    mv "$stage/watch.json" "$watch_report"
+    if [ "$action" = --watch ]; then sh "$0" --watch-status; fi
+    exit 0 ;;
+esac
 "$bridge" service-health-validate "$config" "$stage/validated.json" || {
   echo 'service_health_state=invalid_registration_or_outdated_tools' >&2; exit 1;
 }

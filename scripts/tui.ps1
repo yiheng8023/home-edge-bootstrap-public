@@ -196,6 +196,55 @@ $Zh = @{
   Cancelled = Decode-Text "5pON5L2c5bey5Y+W5raI44CC"
 }
 
+function Write-HomeGroup([string]$Title, [ConsoleColor]$Hue, [string[]]$Rows) {
+  $Padding = if ($Language -eq 'en') { 19 } else { 10 }
+  $TitleWidth = if ($Language -eq 'en') { $Title.Length } else { 2 * $Title.Length }
+  if (-not $Wide) { Write-Host $Title; foreach ($Row in $Rows) { Write-Host $Row }; return }
+  $Braces = if ($Rows.Count -eq 4) { '⎧⎨⎪⎩' } else { '⎧⎨⎩' }
+  for ($Index = 0; $Index -lt $Rows.Count; $Index++) {
+    $Label = if ($Index -eq 1) { $Title + (' ' * ($Padding - $TitleWidth)) } else { ' ' * $Padding }
+    if ($UseColor) {
+      Write-Host -NoNewline -ForegroundColor $Hue $Label
+      Write-Host -NoNewline -ForegroundColor Magenta (" " + $Braces[$Index] + " ")
+      Write-Host $Rows[$Index]
+    } else { Write-Host ($Label + ' ' + $Braces[$Index] + ' ' + $Rows[$Index]) }
+  }
+}
+function Show-Home {
+  $Interactive = -not [Console]::IsOutputRedirected -and $env:TERM -ne 'dumb'
+  $Wide = $false
+  if ($Interactive) { try { $Wide = $Host.UI.RawUI.WindowSize.Width -ge 70 } catch { $Wide = $false } }
+  $UseColor = $Interactive -and -not $NoColor -and -not $env:NO_COLOR
+  $Url = 'https://github.com/yiheng8023/home-edge-bootstrap-public'
+  $LinkFile = Join-Path $Repo 'config/project-github.txt'
+  if (Test-Path -LiteralPath $LinkFile -PathType Leaf) {
+    $PrivateUrl = $Url.Substring(0, $Url.Length - 7)
+    if ((Get-Content -LiteralPath $LinkFile -TotalCount 1 -ErrorAction SilentlyContinue) -ceq $PrivateUrl) { $Url = $PrivateUrl }
+  }
+  Write-UiText "# Home Edge 引导器" "# Home Edge Guide"
+  if ($UseColor -and $Host.UI.SupportsVirtualTerminal -and ($env:WT_SESSION -or $env:TERM_PROGRAM -in @('iTerm.app','WezTerm','vscode') -or $env:VTE_VERSION -or $env:TERM -eq 'xterm-kitty')) {
+    $Esc = [char]27
+    Write-Host "GitHub  $Esc]8;;$Url$Esc\$Url$Esc]8;;$Esc\"
+  } else { Write-Host "GitHub  $Url" }
+  $Current = if ($Language -eq 'en') { 'English' } else { '中文' }
+  $LanguageRow = if ($Wide) { "9. Language / 语言  [L]  ·  $Current" } else { "9. Language / 语言 (English / 中文; current / 当前: $Current) [L / language]" }
+  if ($Language -eq 'en') {
+    Write-HomeGroup 'Common actions' Cyan @('1. Start or resume guided bootstrap','2. Run read-only diagnosis','3. View current bootstrap session state','A. AI service routing and health >')
+    Write-HomeGroup 'Tools and help' Green @('4. Verify offline runtime bundle','5. Export a redacted support bundle','6. Help > [H / ? / help]')
+    Write-HomeGroup 'Maintenance & prefs' Yellow @('7. Project maintenance >','8. Create or refresh a local desktop launcher',$LanguageRow)
+  } else {
+    Write-HomeGroup '常用操作' Cyan @('1. 开始或接续引导式配置','2. 运行只读诊断','3. 查看当前配置会话状态','A. AI 服务分流与健康检查 >')
+    Write-HomeGroup '工具与帮助' Green @('4. 验证离线运行包','5. 导出脱敏支持包','6. 帮助 > [H / ? / help]')
+    Write-HomeGroup '维护与偏好' Yellow @('7. 项目维护 >','8. 创建或更新桌面快捷方式',$LanguageRow)
+  }
+  if ($Wide) {
+    Write-UiText '             0. 不做修改并退出' '                      0. Exit without changes'
+    Write-UiText 'R: 刷新项目，确认步骤见 7' 'R: Refresh project. See 7 for confirmations.'
+  } else {
+    Write-UiText '0. 不做修改并退出' '0. Exit without changes'
+    Write-UiText "R: 刷新本项目快捷键（确认及影响见项目维护）" "R: Project refresh shortcut (confirmations and effects in maintenance)"
+  }
+}
 function Show-Menu {
   if ($script:MenuPage -eq "help") {
     Write-UiText "Home Edge 本地帮助 / 帮助菜单" "Home Edge local help / Help menu"
@@ -209,31 +258,12 @@ function Show-Menu {
     Write-UiText "1. 刷新本项目 [R]：需 REPLACE 再 APPLY，可能更新策略、集成与配置及替换旧备份" "1. Refresh this project [R]: REPLACE then APPLY; may change policy, integration, configuration and replace an older backup"
     Write-UiText "2. 项目退出：需 DECOMMISSION，按计划移除项目受管内容" "2. Decommission: DECOMMISSION removes project-managed content per plan"
   } else {
-    Write-UiText "# Home Edge 引导器" "# Home Edge Guide"
-    Write-Host ""
-    Write-UiText "常用操作" "Common actions"
-    Write-UiText "1. 开始或接续引导式配置" "1. Start or resume guided bootstrap"
-    Write-UiText "2. 运行只读诊断" "2. Run read-only diagnosis"
-    Write-UiText "3. 查看当前 bootstrap 会话状态" "3. View current bootstrap session state"
-    Write-UiText "A. AI 服务分流 >" "A. AI service routing >"
-    Write-Host ""
-    Write-UiText "工具与帮助" "Tools and help"
-    Write-UiText "4. 验证离线运行时 bundle" "4. Verify offline runtime bundle"
-    Write-UiText "5. 导出脱敏支持包" "5. Export a redacted support bundle"
-    Write-UiText "6. 帮助 > [H / ? / help]" "6. Help > [H / ? / help]"
-    Write-Host ""
-    Write-UiText "维护与偏好" "Maintenance and preferences"
-    Write-UiText "7. 项目维护 >" "7. Project maintenance >"
-    Write-UiText "8. 创建或更新本机桌面启动入口" "8. Create or refresh a local desktop launcher"
+    Show-Home
+    return $Zh.Prompt
   }
   $CurrentLanguage = if ($Language -eq "en") { "English" } else { "中文" }
   Write-Host "9. Language / 语言 (English / 中文; current / 当前: $CurrentLanguage) [L / language]"
-  if ($script:MenuPage -eq "main") { Write-UiText "0. 不做修改并退出" "0. Exit without changes" }
-  else { Write-UiText "0. 返回上一层" "0. Back" }
-  if ($script:MenuPage -eq "main") {
-    Write-UiText "R: 刷新本项目快捷键（确认及影响见项目维护）" "R: Project refresh shortcut (confirmations and effects in maintenance)"
-    return $Zh.Prompt
-  }
+  Write-UiText "0. 返回上一层" "0. Back"
   if ($script:MenuPage -eq "help") { return "Select / 请选择 (0-5/9, L: Language / 语言, H: Help / 帮助): " }
   return "Select / 请选择 (0-2/9, L: Language / 语言, H: Help / 帮助, R): "
 }

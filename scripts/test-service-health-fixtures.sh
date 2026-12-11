@@ -20,6 +20,14 @@ cat >"$fixture/bridge" <<'EOF'
 #!/bin/sh
 set -eu
 if [ "$1" = decode ]; then cp "$2" "$3"; exit 0; fi
+if [ "$1" = service-watch ]; then
+  [ ! -e "$HOME_EDGE_WRITE_LOCK_DIR/pid" ]
+  printf 'watch\n' >>"$FIXTURE_ROOT/watch-calls"
+  [ "${FIXTURE_INVALID_WATCH:-0}" != 1 ] || exit 1
+  digest=$(openssl dgst -sha256 "$2" | awk '{print $NF}')
+  printf '{"schema_version":1,"mode":"observe","config_sha256":"%s","observed_at":%s,"egress_bound":false,"account_verified":false,"services":[{"name":"gemini","probe_state":"unknown","needs_attention":true}]}\n' "$digest" "$(date +%s)" >"$3"
+  exit 0
+fi
 if [ "$1" = service-health-validate ]; then
   [ "${FIXTURE_INVALID_REGISTRATION:-0}" != 1 ] || exit 1
   cp "$2" "$3"; exit 0
@@ -74,6 +82,26 @@ if home_edge_service_probe_preflight "$fixture/runtime.json" "$fixture/bridge" "
 [ -z "${HOME_EDGE_SERVICE_PROBE_BYPASS_MARK:-}" ]
 [ -z "${HOME_EDGE_SERVICE_PROBE_IPV6_BYPASS:-}" ]
 unset FIXTURE_INTERCEPT
+
+# No repair registration, no controller, no exclusive selector. A stale watch
+# must not look healthy, and a broken watch cannot block independent repair.
+mv "$fixture/site/service-health.json" "$fixture/registration"
+echo '{}' >"$fixture/site/service-watch.json"
+sh "$fixture/run.sh" --scheduled >"$fixture/watch-run"
+sh "$fixture/run.sh" --scheduled | grep -qx service_watch_state=not_due
+sh "$fixture/run.sh" --status-env | grep -qx service_health_state=needs_attention
+sh "$fixture/run.sh" --status | "$JQ_BIN" -e '.mode=="observe" and .account_verified==false' >/dev/null
+[ "$(wc -l <"$fixture/watch-calls" | tr -d ' ')" = 1 ]
+[ ! -e "$HOME_EDGE_WRITE_LOCK_DIR" ] && [ ! -e "$fixture/calls" ]
+echo '{"changed":true}' >"$fixture/site/service-watch.json"
+sh "$fixture/run.sh" --watch-status | grep -qx service_watch_state=stale
+sh "$fixture/run.sh" --check | "$JQ_BIN" -e '.mode=="observe"' >/dev/null
+mv "$fixture/registration" "$fixture/site/service-health.json"
+echo '{"invalid":true}' >"$fixture/site/service-watch.json"
+FIXTURE_INVALID_WATCH=1 sh "$fixture/run.sh" --scheduled >"$fixture/dual" 2>&1
+grep -qx service_watch_state=check_failed "$fixture/dual"
+[ "$(cat "$fixture/mode")" = auto ]
+rm "$fixture/site/service-watch.json" "$fixture/calls" "$fixture/state/last-run"
 
 # Reject the original registration before acquiring a write lock or probing.
 if FIXTURE_INVALID_REGISTRATION=1 sh "$fixture/run.sh" --run >"$fixture/invalid.out" 2>&1; then exit 1; fi

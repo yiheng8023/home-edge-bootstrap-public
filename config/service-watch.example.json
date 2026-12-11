@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "proxy_url": "http://127.0.0.1:7890",
+  "timeout_sec": 8,
+  "services": [
+    {"name": "gemini", "dependencies": ["geminiweb-pa.clients6.google.com"]},
+    {"name": "openai", "dependencies": ["api.openai.com"]},
+    {"name": "anthropic", "dependencies": ["api.anthropic.com"]}
+  ]
+}

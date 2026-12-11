@@ -51,6 +51,15 @@ class Review(unittest.TestCase):
     def decision(self, key='openai', days=0):
         return policy.plan(self.catalog, self.prefs, adapter.normalize(self.data), TODAY + dt.timedelta(days=days))[key]
 
+    def test_watch_has_no_routing_authority(self):
+        before = self.decision()
+        entry = dict(name='openai', probe_state='region_denied', probe_reason='explicit_region_rejection',
+                     dependencies=['endpoint_responded'])
+        self.data['watch'] = [entry, dict(entry, name='\x1b]8;;bad'), dict(entry, dependencies=['https://private'])]
+        facts = adapter.normalize(self.data)
+        self.assertEqual(facts['watch'], [['openai', 'region_denied', 'explicit_region_rejection', 'endpoint_responded']])
+        self.assertEqual(before, self.decision())
+
     def test_new_subscription_and_new_hardware(self):
         self.assertEqual(self.decision()['target'], 'Pool')
         self.data['nodes'].pop('Pool')

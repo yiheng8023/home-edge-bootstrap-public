@@ -125,6 +125,8 @@ if [ "$selected_again" = 1 ] && [ "$registered" = 1 ]; then
   printf 'home-edge-bootstrap/target/v2\n%s\n%s\n' "$project" "$current_identity" | launcher_check '无法保存已选择的项目路径；请检查启动器注册文件的所有权与写入权限后重试。' home_edge_write_registration "$launcher_dir/target.txt" 600
 fi
 if [ "$registered" = 1 ]; then home_edge_release_launcher_lock; trap - 0 HUP INT TERM; fi
-echo 'project_location_state=verified_structure'
-printf 'project_dir=%s\n' "$project"
+if [ ! -t 1 ]; then
+  echo 'project_location_state=verified_structure'
+  printf 'project_dir=%s\n' "$project"
+fi
 exec sh "$project/scripts/tui.sh" --lang "$language" "$@"

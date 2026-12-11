@@ -38,6 +38,24 @@ ShellCrash 1.9.4 recognizes groups starting with `- name:` or `- {name:`. Older 
 
 Refresh the router parser. To retain independent groups, explicitly reconfigure the affected service. Setup simulates the merge and rejects changed membership before writing. To preserve native routing, first rehearse removal of just the obsolete service block, paired groups and stale binding in an isolated copy. Preserve unrelated entries and each domain's original target. Check native validation, rule order, defaults and saved selections. Repeat the comparison after the next real restart and verify a signed-in exchange.
 
+## Check active routes without taking over selectors
+
+**View results.** In the guide, **A → 4** shows current routes and observations from the last 30 minutes. **A → 8** runs anonymous HTTPS GETs through the configured proxy and reads back the results. Checks use no browser session, send no conversations and leave routes and independent client proxy priorities intact. A client’s path can differ from the router’s.
+
+**Enable checks.** Use the matching `yamlbridge` and `service-health.sh` from a trusted build. Review `config/service-watch.example.json` from the repository root. Set `proxy_url` to your local or private HTTP/S proxy. The example port is illustrative. On any host with the matching binary, run once with a new output file.
+
+```sh
+yamlbridge service-watch config/service-watch.example.json watch-result.json
+```
+
+On a deployed Merlin adapter, save the reviewed file with owner-only access at `/jffs/home-edge-bootstrap-state/service-watch.json` on the router. Back up and inspect any existing file first. Run `sh /jffs/scripts/home-edge-service-health.sh --watch` once and use `--watch-status` to inspect it. The existing self-heal schedule checks whether at least 600 seconds have elapsed. No new daemon is required. Reports live only in `/tmp/home-edge-service-health/watch.json`. A changed definition invalidates the old result. Move the watch configuration aside to disable observation while leaving independent repair registrations intact. On a new device confirm the endpoint, targets and schedule again.
+
+**Extend coverage.** `gemini`, `openai` and `anthropic` have built-in frontend classifiers. For another service add `{"name":"other","host":"app.example.org","dependencies":["api.example.org"]}` and substitute confirmed public DNS names. Custom checks use the HTTPS root path without following redirects. The proxy resolves names, so use trusted definitions only. Limits are eight services, three dependencies each, 16 requests overall, 1–15 seconds per request and a 90-second total budget.
+
+**Read the evidence.** `frontend_available` recognizes the entry page only. `region_denied` indicates explicit refusal. `transport_failed` means no HTTP response arrived. Login, challenge, rate limits and ambiguous pages remain `unknown`. Dependencies and custom services have transport scope only. A root-path 404 can be `http_response` without proving the messaging API works. Dependencies appear in configuration order. Explicit refusals, transport failures and server errors flag `needs_attention`. Verify signed-in conversations separately.
+
+**Repair authority.** A shared proxy cannot establish named egress. Watch results never trigger switching, advance repair counters or change other services. The independent control adapter below separately checks ownership, authorization, repeated failures, candidates and rollback. Adding automatic repair for another product requires service-specific evidence and egress verification. A new name cannot inherit another service’s authority.
+
 ## Observe through an existing standard proxy
 
 The current host-native `yamlbridge` also has a product-neutral protocol observation adapter. It

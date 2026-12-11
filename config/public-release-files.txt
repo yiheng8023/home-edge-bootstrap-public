@@ -33,6 +33,8 @@ bundle/README.md
 config/compatibility-matrix.json
 config/mihomo-overlay.yaml
 config/service-regions.json
+config/project-github.txt
+config/service-watch.example.json
 config/policy.env
 config/public-release-files.txt
 config/sbom.json
