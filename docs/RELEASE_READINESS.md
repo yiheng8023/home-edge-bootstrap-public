@@ -21,7 +21,7 @@ data, third-party license materials, archive-content review, host-platform execu
 release-specific SBOM and manifest. Those checks apply to the concrete artifact, not to source-tree
 readiness alone.
 
-## v0.1.16 limited distribution contract
+## v0.1.17 limited distribution contract
 
 Retain v0.1.15 acceptance checks. Exercise proxy refusals, invalid caches, scheduler exit codes, nested managed groups, persisted domain priority and region page changes. Keep manual client outcomes separate from anonymous checks. OpenWrt coverage is limited to local board exports. Device writes and restart tests require separate evidence.
 

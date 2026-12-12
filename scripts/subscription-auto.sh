@@ -365,14 +365,32 @@ cp "$source_profile" "$work/source-before.yaml"; cp "$live_profile" "$work/runti
 "$parser" decode "$work/runtime-before.yaml" "$work/runtime-before.json"
 "$jq" -S '.proxies|with_entries(select(.value.type=="Selector"))|map_values(.now)' "$work/proxies.json" >"$work/selections.json"
 for kind in source runtime; do
-  "$jq" -n --slurpfile base "$work/$kind-before.json" --slurpfile subscription "$work/subscription.json" --slurpfile filters "$filters" --slurpfile snapshot "$work/proxies.json" -f "$merge" >"$work/$kind-candidate.json" 2>"$work/merge-error" || attempt_failed policy_or_pin_conflict
+  if [ "$kind" = source ]; then peer=runtime; else peer=source; fi
+  "$jq" -n --slurpfile base "$work/$kind-before.json" --slurpfile peer "$work/$peer-before.json" \
+    --slurpfile subscription "$work/subscription.json" --slurpfile filters "$filters" \
+    --slurpfile snapshot "$work/proxies.json" -f "$merge" >"$work/$kind-candidate.json" 2>"$work/merge-error" || attempt_failed policy_or_pin_conflict
 done
+excluded=$("$jq" -ner --slurpfile raw "$work/subscription.json" --slurpfile src "$work/source-candidate.json" --slurpfile live "$work/runtime-candidate.json" '
+  ($src[0].proxies|length) as $count | select($count==($live[0].proxies|length)) |
+  (($raw[0].proxies|length)-$count) | select(.>=0)') || attempt_failed inconsistent_candidates
+if [ "$excluded" -gt 0 ]; then
+  printf 'subscription_excluded_new_nodes=%s\n' "$excluded"
+  # Do not reintroduce excluded nodes through the raw cache or stale provider groups.
+  "$jq" '{proxies}' "$work/source-candidate.json" >"$work/eligible.json" || attempt_failed invalid_cache
+  "$parser" encode "$work/eligible.json" "$work/eligible.yaml" || attempt_failed invalid_cache
+  mv "$work/eligible.yaml" "$work/subscription.yaml"
+fi
 "$jq" -e '.profile."store-selected"!=false' "$work/runtime-candidate.json" >/dev/null || attempt_failed selection_persistence_required
 changed=$("$jq" -n --slurpfile a "$work/source-before.json" --slurpfile b "$work/source-candidate.json" --slurpfile r "$work/runtime-before.json" --slurpfile c "$work/runtime-candidate.json" 'def nodes: {proxies:(.proxies|sort_by(.name)),groups:(.["proxy-groups"]|map({name,proxies:(.proxies|sort)}))}; ($a[0]|nodes)!=($b[0]|nodes) or ($r[0]|nodes)!=($c[0]|nodes)')
 [ "$(input_stamp)" = "$bound_inputs" ] || attempt_failed changed_inputs
 provider_hours=$(awk 'tolower($1)=="profile-update-interval:" {gsub("\r","",$2); print $2}' "$work/headers" | tail -1)
 case "$provider_hours" in ''|*[!0-9]*) provider_seconds=0;; *) provider_seconds=$((provider_hours*3600)); [ "$provider_seconds" -le 7776000 ] || provider_seconds=7776000;; esac
-success_status() { write_status --argjson n "$now" --argjson h "$healthy" --argjson p "$provider_seconds" --arg r "$1" '.last_success=$n | .failures=0 | .backoff_until=0 | .health_failures=0 | .health_baseline=$h | .provider_interval=$p | .last_result=$r'; }
+success_status() {
+  write_status --argjson n "$now" --argjson h "$healthy" --argjson p "$provider_seconds" \
+    --argjson excluded "$excluded" --arg r "$1" '.last_success=$n | .failures=0 | .backoff_until=0 |
+      .health_failures=0 | .health_baseline=$h | .provider_interval=$p |
+      .last_excluded_new_nodes=$excluded | .last_result=$r'
+}
 mkdir -p "$state/cache"
 cache_tmp="$state/cache/.subscription-auto.$$"
 cp "$work/subscription.yaml" "$cache_tmp"; chmod 600 "$cache_tmp"

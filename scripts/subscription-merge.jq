@@ -5,17 +5,24 @@ def require($condition; $message): if $condition then . else error($message) end
 require(($b|type)=="object" and ($s|type)=="object"; "invalid profile mapping") |
 require(($b.proxies|type)=="array" and ($s.proxies|type)=="array" and ($s.proxies|length)>0; "missing nodes") |
 require((($b["proxy-providers"] // {})|length)==0; "provider-based profiles use their native updater") |
-require(($s.proxies|all(.name|type=="string")) and ($s.proxies|map(.name)|unique|length)==($s.proxies|length); "duplicate node names") |
+require(($s.proxies|all(.name|type=="string")) and ($s.proxies|map(.name|canon)|unique|length)==($s.proxies|length); "duplicate or ambiguous node names") |
+require(($s.proxies|all((has("skip-cert-verify")|not) or (."skip-cert-verify"|type=="boolean"))); "invalid certificate flag") |
+require(($peer|length)==1 and ($peer[0].proxies|type)=="array"; "missing peer profile") |
 ($b.proxies|map(.name)) as $oldNames |
 ($b.proxies|map({key:(.name|canon),value:.})|from_entries) as $oldRecords |
 ($b.proxies|map({key:(.name|canon),value:.name})|from_entries) as $aliases |
 require(($aliases|length)==($oldNames|length); "ambiguous existing aliases") |
+# Both the persistent and running profiles must agree that a node is new.
+# Match the same aliases as the downgrade checks, regardless of protocol.
+($peer[0].proxies|map({key:(.name|canon),value:true})|from_entries) as $peerNames |
 ($s.proxies|map(
-  . as $new | ($oldRecords[(.name|canon)] // {}) as $old |
+  . as $new | (.name|canon) as $key | ($oldRecords[$key] // {}) as $old |
+  select(."skip-cert-verify"!=true or ($oldRecords|has($key)) or ($peerNames|has($key))) |
   require(."skip-cert-verify"!=true or $old."skip-cert-verify"==true; "automatic certificate downgrade refused") |
   require($old.type!="http" or $old.tls!=true or $new.type!="http" or $new.tls==true; "automatic HTTP TLS downgrade refused") |
   .name=($aliases[(.name|canon)] // .name)
 )) as $nodes |
+require(($nodes|length)>0; "no eligible subscription nodes") |
 ($nodes|map(.name)) as $newNames |
 require(($newNames|unique|length)==($newNames|length); "ambiguous new aliases") |
 ($b | .proxies=$nodes | .["proxy-groups"] |= map(

@@ -2,6 +2,36 @@
 
 [简体中文](zh-CN/RELEASE_NOTES.md) · [Home](../README.md)
 
+## v0.1.17 (2026-12-12)
+
+- The node updater compares both saved and running profiles. It excludes a new node requesting skipped certificate verification only when neither profile knows that node. All remaining nodes still go through the existing checks.
+- A downgrade for an existing node, ambiguous names, a lost manual choice or an empty result leaves the current profiles in place. Successful refreshes keep excluded nodes out of the cache and record the count.
+- On existing Merlin installations, update the subscription script and merge rules together. Run `--check` first as described in [subscription automation](SUBSCRIPTION_AUTOMATION.md). No core or parser upgrade is required.
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.17-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.17-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.17-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.17-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.32-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/mihomo-v1.19.32-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.17-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.17-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.17-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.17-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.32-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
+
 ## v0.1.16 (2026-12-12)
 
 - Fix Windows PowerShell 5.1 transport for health tool updates and scheduled task repair. Remote shell scripts now preserve quotes and line endings.

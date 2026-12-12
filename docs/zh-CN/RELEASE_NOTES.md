@@ -2,6 +2,36 @@
 
 [English](../RELEASE_NOTES.md) · [首页](../../README.zh-CN.md)
 
+## v0.1.17（2026-12-12）
+
+- 节点更新会同时核对持久配置和运行配置。仅当两份配置都没有对应节点时，才排除要求跳过证书校验的新增节点。其他节点仍须通过原有检查。
+- 已有节点要求降低校验、名称存在歧义、手动选择失效或筛选后没有可用候选时，保留原配置。通过更新后，缓存不含被排除的节点，状态会记录排除数量。
+- 已安装的 Merlin 设备请一起更新订阅脚本和合并规则，先运行 [订阅检查](SUBSCRIPTION_AUTOMATION.md) 中的 `--check`。本次无需更换内核或解析器。
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.17-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.17-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.17-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.17-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/home-edge-bootstrap-v0.1.17-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.32-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/mihomo-v1.19.32-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.17/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.17-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.17-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.17-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.17-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.32-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
+
 ## v0.1.16（2026-12-12）
 
 - 修复 Windows PowerShell 5.1 更新健康检查工具和修复计划任务时的 SSH 传输问题，保留脚本引号并兼容路由器换行格式。

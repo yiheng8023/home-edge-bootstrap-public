@@ -284,7 +284,7 @@ class Review(unittest.TestCase):
                 base = {'proxies': [{'name': 'A'}, {'name': 'B'}], 'rules': ['DOMAIN,x.invalid,' + node],
                         'proxy-groups': [{'name': 'Pool', 'type': 'url-test', 'proxies': ['A']}]}
                 argv = ['jq', '-n']
-                for key, data in [('base', base), ('subscription', {'proxies': [{'name': 'A'}]}),
+                for key, data in [('base', base), ('peer', base), ('subscription', {'proxies': [{'name': 'A'}]}),
                                   ('filters', {'Pool': pattern}), ('snapshot', {'proxies': {}})]:
                     path = root / key
                     path.write_text(json.dumps(data))

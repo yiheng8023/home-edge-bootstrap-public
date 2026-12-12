@@ -132,8 +132,60 @@ class Fixture:
         self.main.wait(timeout=5)
         shutil.rmtree(self.root)
 
+def check_new_node_filter(parser, jq):
+    unsafe = [{'name': name, 'type': proto, 'skip-cert-verify': True}
+              for name, proto in [('Extra-1', 'tuic'), ('Extra-2', 'anytls')]]
+    for case in ['mixed', 'unchanged', 'all_excluded', 'alias_downgrade',
+                 'duplicate', 'ambiguous', 'malformed', 'removed_pin', 'live_only', 'check']:
+        f = Fixture(parser, jq)
+        try:
+            nodes = f.fresh['proxies']
+            if case == 'unchanged': nodes = f.before['proxies']
+            if case == 'all_excluded': nodes = []
+            if case == 'alias_downgrade': nodes[0].update({'name': 'A!', 'skip-cert-verify': True})
+            if case == 'duplicate': nodes.append({'name': 'Extra-1'})
+            if case == 'ambiguous': nodes.append({'name': 'EXTRA 1', 'type': 'http'})
+            if case == 'malformed': nodes[2]['skip-cert-verify'] = 'true'
+            if case == 'removed_pin': del nodes[1]
+            if case == 'live_only':
+                live = json.loads((f.root/'live.yaml').read_text())
+                live['proxies'].append(dict(unsafe[0], **{'skip-cert-verify': False}))
+                (f.root/'live.yaml').write_text(json.dumps(live))
+            f.fresh['proxies'] = nodes + unsafe
+            (f.root/'fresh.json').write_text(json.dumps(f.fresh))
+            original = {p:p.read_bytes() for p in (f.root/'source.yaml', f.root/'live.yaml')}
+            out = f.run('--check' if case == 'check' else '--refresh')
+            cache = f.root/'cache/subscription.yaml'
+            if case == 'check':
+                assert out.returncode == 0 and 'candidate_verified' in out.stdout
+                assert 'subscription_excluded_new_nodes=2' in out.stdout
+                assert all(p.read_bytes() == b for p,b in original.items())
+                assert not cache.exists() and not (f.root/'subscription-auto/status.json').exists()
+                assert not (f.root/'reloads').exists()
+            elif case in ('mixed', 'unchanged'):
+                assert out.returncode == 0, (case, out.stdout, out.stderr)
+                assert 'subscription_excluded_new_nodes=2' in out.stdout
+                assert f.status()['last_excluded_new_nodes'] == 2
+                assert f.status()['last_result'] == ('updated' if case == 'mixed' else 'unchanged')
+                for p in [*original, cache]:
+                    parsed = f.root/(p.name + '.decoded')
+                    subprocess.run([parser,'decode',str(p),str(parsed)],check=True)
+                    doc = json.loads(parsed.read_text())
+                    assert doc['proxies'] == nodes and 'Extra-' not in parsed.read_text()
+                    if p != cache: assert doc['rules'] == f.before['rules']
+                assert json.loads((f.root/'api-state.json').read_text())['choices']['Manual'] == 'B'
+                assert (f.root/'reloads').exists() == (case == 'mixed')
+            else:
+                assert out.returncode != 0 and not cache.exists(), case
+                assert all(p.read_bytes() == b for p,b in original.items())
+                assert not (f.root/'reloads').exists()
+            f.assert_clean()
+            print('subscription_filter_case=' + case + ':pass', flush=True)
+        finally: f.close()
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--parser',required=True);p.add_argument('--jq',default='jq');args=p.parse_args()
+    check_new_node_filter(args.parser, args.jq)
     f=Fixture(args.parser,args.jq)
     try:
         build=f.root/'build';build.mkdir()

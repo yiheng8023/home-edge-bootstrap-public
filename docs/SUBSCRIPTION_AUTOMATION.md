@@ -199,6 +199,17 @@ members and existing manual selections cannot disappear silently: conflicting ca
 are refused. Group definitions, service rules, DNS, controller access, listener settings
 and dashboard preferences remain owned by the local profile.
 
+The updater matches normalized names against both saved and running profiles. For this
+refresh it excludes only nodes absent from both that explicitly set `skip-cert-verify: true`,
+regardless of protocol. Each refresh reassesses them. A downgrade for an existing node,
+ambiguous names, a non-boolean flag, no remaining nodes or a lost manual choice rejects
+the candidate. All other checks still apply, including HTTPS verification on download.
+
+Run `sh /jffs/scripts/home-edge-subscription-auto.sh --check` first. It reports
+`subscription_excluded_new_nodes` when nonzero without publishing profiles, cache or
+status. A successful refresh records `last_excluded_new_nodes`. With exclusions, even
+an unchanged result caches only accepted `proxies`. Do not use this cache as a full profile.
+
 One project-owned cron checks every five minutes. Periodic refresh defaults to once per
 day and respects `profile-update-interval`. Demand refresh needs three consecutive
 observations of zero healthy nodes or a drop below half the prior health reference,

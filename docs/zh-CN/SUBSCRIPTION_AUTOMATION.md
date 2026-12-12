@@ -19,7 +19,7 @@
 -> 自愈脚本验证已配置的可达性探测目标
 ```
 
-当前实现中的订阅刷新由操作者显式调用。只有 self-heal 被定时调度；当前生命周期钩子和 cron 任务都不会定时刷新订阅。
+本节的缓存刷新和整份配置替换由操作者发起。下文的节点更新可以单独启用定时任务。
 
 路由器侧由 `/jffs/scripts/home-edge-update-sub.sh` 执行。主机侧提供两个常用安全入口：
 
@@ -143,6 +143,16 @@ APPLY=1 SUBSCRIPTION_APPLY_PATH=/path/to/live/config.yaml SUBSCRIPTION_RELOAD_CM
 此路径只接受直接 HTTPS 返回的 YAML/JSON 内联节点订阅。它保留本地策略组、规则、
 DNS、控制器、监听配置与手动选择；子集组通过私有的 `subscription-groups.json` 定义匹配
 规则。手动选择节点被删除时拒绝候选，不静默替换。原有原始/base64 转换流程仍可手动使用。
+
+节点更新按规范化名称同时核对持久配置与运行配置。仅对两边都不存在、明确设置
+`skip-cert-verify: true` 的新增节点，本轮将其排除，与节点协议无关。下轮会重新检查。
+已有节点降低校验、名称冲突、校验开关不是布尔值、没有剩余节点或手动选择失效时，
+整份候选都会被拒绝。其余节点照常验证，筛选不会改变手动选择或放宽订阅下载的证书校验。
+
+先运行 `sh /jffs/scripts/home-edge-subscription-auto.sh --check`。有排除项时会显示
+`subscription_excluded_new_nodes`。检查不会发布配置、缓存或状态。正式刷新成功后，
+`last_excluded_new_nodes` 记录本次排除数量。若有排除项，即使节点未变，缓存也只写入
+通过检查的 `proxies`，不能用它替换完整配置。
 
 轻量解析桥由 `tools/yamlbridge` 在开发机编译，依赖固定版本和 go.sum，路由器不安装 Go。
 通过当前内核配置校验和仅回环监听的隔离探针后，重新核对文件、来源、策略及选择，使用
