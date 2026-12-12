@@ -364,8 +364,10 @@ mkdir -p "$scheduled/jffs/scripts" "$scheduled/jffs/home-edge-bootstrap-state"
 sed "s|$core/jffs/|$scheduled/jffs/|g" "$cron_wrapper" >"$scheduled/run.sh"
 grep -Fq "$scheduled/jffs/scripts/home-edge-self-heal.sh" "$scheduled/run.sh" || fail "cron path not isolated"
 echo test >"$scheduled/jffs/home-edge-bootstrap-state/SUBSCRIPTION.local"
-echo 'exit 7' >"$scheduled/jffs/scripts/home-edge-service-health.sh"
+# Git for Windows uses the shebang to recognize an executable shell script.
+printf '%s\n' '#!/bin/sh' 'exit 7' >"$scheduled/jffs/scripts/home-edge-service-health.sh"
 chmod +x "$scheduled/jffs/scripts/home-edge-service-health.sh"
+[ -x "$scheduled/jffs/scripts/home-edge-service-health.sh" ] || fail "scheduled helper is not executable"
 for primary in 0 9; do
   echo "exit $primary" >"$scheduled/jffs/scripts/home-edge-self-heal.sh"
   status=0
