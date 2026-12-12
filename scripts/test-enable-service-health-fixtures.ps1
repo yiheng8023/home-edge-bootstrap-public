@@ -9,15 +9,23 @@ $Temp=Join-Path ([IO.Path]::GetTempPath()) ('home-edge-enable-fixture.'+[guid]::
 $global:ServiceHealthFixturePayload='';$global:ServiceHealthFixtureTransfers=0
 function ssh {
   $Command=$args[-1];$global:LASTEXITCODE=0
-  if ($Command -like '*uname -m*') {'aarch64'}
-  elseif ($Command -like 'tr -d*') {$global:ServiceHealthFixturePayload=(@($input)-join "`n").Replace("`r",'');'service_health_enable=fixture'}
+  if ($Command -ne 'sh -s') {throw 'Send shell syntax over stdin, not through native argument quoting'}
+  $Script=@($input)-join "`n"
+  if ($Script.Contains("`r") -or -not $Script.EndsWith("`nexit `$?`n")) {throw 'Missing LF-only exit boundary'}
+  if ($Script -like '*uname -m*') {'aarch64'}
+  elseif ($Script -like '*SERVICE_HEALTH_PROFILES=*') {
+    if (-not $Script.Contains('for name in yamlbridge.gz yamlbridge.sha256; do')) {throw 'Damaged remote loop'}
+    $global:ServiceHealthFixturePayload=$Script
+    'service_health_enable=fixture'
+  }
+  elseif ($Script.Contains('rmdir "$stage"')) {$global:ServiceHealthFixtureCleanup=$true}
 }
 function scp {$global:ServiceHealthFixtureTransfers++;$global:LASTEXITCODE=0}
 try {
   $Binary=Join-Path $Temp 'binary';[IO.File]::WriteAllText($Binary,'fixture binary')
   $Digest=(Get-FileHash -LiteralPath $Binary -Algorithm SHA256).Hash
   & $Entry -Router 'user@router' -PrebuiltBinary $Binary -ExpectedSha256 $Digest
-  if ($global:ServiceHealthFixtureTransfers -ne 2 -or $global:ServiceHealthFixturePayload -notmatch "(?m)^apply='0'$" -or $global:ServiceHealthFixturePayload -notmatch 'SERVICE_HEALTH_PROFILES=gemini') {throw 'PLAN transport/boundary mismatch'}
+  if (-not $global:ServiceHealthFixtureCleanup -or $global:ServiceHealthFixtureTransfers -ne 2 -or $global:ServiceHealthFixturePayload -notmatch "(?m)^apply='0'$" -or $global:ServiceHealthFixturePayload -notmatch 'SERVICE_HEALTH_PROFILES=gemini') {throw 'PLAN transport/boundary mismatch'}
   & $Entry -Router 'user@router' -Apply -PrebuiltBinary $Binary -ExpectedSha256 $Digest
   if ($global:ServiceHealthFixturePayload -notmatch "(?m)^apply='1'$") {throw 'Apply was not explicit'}
   & $Entry -Router 'user@router' -Apply -ToolsOnly -PrebuiltBinary $Binary -ExpectedSha256 $Digest

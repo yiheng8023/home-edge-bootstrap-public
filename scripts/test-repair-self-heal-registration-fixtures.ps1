@@ -26,6 +26,9 @@ exit /b %REPAIR_FIXTURE_SSH_EXIT%
     -KnownHostsFile (Join-Path $Tmp "success.known-hosts") `
     -NoPause 2>&1 | Out-String
   if ($LASTEXITCODE -ne 0) { Fail "successful fake SSH repair was rejected" }
+  if (-not (Select-String -LiteralPath $env:REPAIR_FIXTURE_REMOTE_SCRIPT -SimpleMatch 'exit $?' -Quiet)) {
+    Fail "missing exit boundary before the native Windows line ending"
+  }
   if (-not (Select-String -LiteralPath $env:REPAIR_FIXTURE_REMOTE_SCRIPT -SimpleMatch 'sh "$reconciler" --install' -Quiet)) {
     Fail "repair did not request idempotent lifecycle installation"
   }

@@ -33,7 +33,8 @@ $ExitCode = 1
 $Failure = $null
 Start-Transcript -Path $LogPath -Force
 try {
-  $RemoteScript | ssh @SshArgs 'tr -d "\r" | sh -s'
+  # Preserve shell quoting on Windows PowerShell and exit before the appended CRLF.
+  ($RemoteScript.Replace("`r",'') + "`nexit `$?`n") | ssh @SshArgs 'sh -s'
   $ExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 1 }
   Write-Host ""
   Write-Host "Lifecycle registration repair finished with exit code: $ExitCode"

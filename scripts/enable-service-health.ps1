@@ -21,6 +21,11 @@ function Section([string]$Name) {
   if (-not $Match.Success) {throw 'Missing shared remote adapter section'}
   return $Match.Groups[1].Value.Replace("`r",'')
 }
+function Invoke-ServiceScript([string]$Body) {
+  # Windows PowerShell strips embedded quotes from native arguments. Keep all
+  # shell syntax on stdin and exit before the CRLF appended by PowerShell.
+  ($Body.Replace("`r",'')+"`nexit `$?`n") | & ssh @SshOptions -- $Router 'sh -s'
+}
 $LocalStage=Join-Path ([IO.Path]::GetTempPath()) ('home-edge-service-host.'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($LocalStage)
 if ([Environment]::OSVersion.Platform -ne 'Win32NT') { & chmod 700 $LocalStage; if ($LASTEXITCODE -ne 0) {throw 'Cannot secure host stage'} }
@@ -29,7 +34,7 @@ $Stage="/tmp/home-edge-service-enable.$StageId"
 $RemoteOwned=$false
 $RemoteActive=$false
 try {
-  $ArchOutput=@(& ssh @SshOptions -- $Router 'set -eu; for f in /jffs/scripts/home-edge-configure-service-health.sh /jffs/scripts/home-edge-service-health.sh /jffs/scripts/home-edge-service-health-preflight.sh; do [ -f "$f" ] && [ ! -L "$f" ] || { echo "service_health_enable=deploy_project_helpers_first" >&2; exit 1; }; done; uname -m')
+  $ArchOutput=@(Invoke-ServiceScript 'set -eu; for f in /jffs/scripts/home-edge-configure-service-health.sh /jffs/scripts/home-edge-service-health.sh /jffs/scripts/home-edge-service-health-preflight.sh; do [ -f "$f" ] && [ ! -L "$f" ] || { echo "service_health_enable=deploy_project_helpers_first" >&2; exit 1; }; done; uname -m')
   if ($LASTEXITCODE -ne 0) {throw 'Deploy current project helpers first; router capability check failed'}
   $Arch=($ArchOutput -join "`n").Trim()
   switch -Regex ($Arch) { '^(aarch64|arm64)$' {$Arch='arm64';break} '^(x86_64|amd64)$' {$Arch='amd64';break} default {throw 'Unsupported router architecture'} }
@@ -60,7 +65,7 @@ try {
   try {$Zip=[IO.Compression.GZipStream]::new($Output,[IO.Compression.CompressionMode]::Compress,$true);try {$Input=[IO.File]::OpenRead($Binary);try {$Input.CopyTo($Zip)} finally {$Input.Dispose()}} finally {$Zip.Dispose()}} finally {$Output.Dispose()}
   $DigestFile=Join-Path $LocalStage 'yamlbridge.sha256'
   [IO.File]::WriteAllText($DigestFile,$Digest+"`n",[Text.UTF8Encoding]::new($false))
-  & ssh @SshOptions -- $Router "set -eu; umask 077; [ ! -e '$Stage' ] && [ ! -L '$Stage' ]; mkdir '$Stage'; printf '%s\n' '$StageId' >'$Stage/owner'"
+  Invoke-ServiceScript "set -eu; umask 077; [ ! -e '$Stage' ] && [ ! -L '$Stage' ]; mkdir '$Stage'; printf '%s\n' '$StageId' >'$Stage/owner'"
   if ($LASTEXITCODE -ne 0) {throw 'Cannot allocate private remote stage'}
   $RemoteOwned=$true
   & scp -O @SshOptions -- $Archive "${Router}:$Stage/yamlbridge.gz";if ($LASTEXITCODE -ne 0) {throw 'Helper transfer failed'}
@@ -69,12 +74,12 @@ try {
   $ToolsOnlyValue=if($ToolsOnly){'1'}else{'0'}
   $Payload="stage='$Stage'`nstage_id='$StageId'`napply='$ApplyValue'`ntools_only='$ToolsOnlyValue'`n"+(Section 'REMOTE')
   $RemoteActive=$true
-  $Payload | & ssh @SshOptions -- $Router 'tr -d "\r" | sh -s'
+  Invoke-ServiceScript $Payload
   if ($LASTEXITCODE -ne 0) {throw 'Service-health installation stopped; inspect the reported boundary and retained recovery receipt'}
   $RemoteActive=$false
 } finally {
   if ($RemoteOwned -and -not $RemoteActive) {
-    try { $Cleanup="stage='$Stage'; stage_id='$StageId'; "+(Section 'CLEANUP'); & ssh @SshOptions -- $Router $Cleanup | Out-Null; if ($LASTEXITCODE -ne 0) {Write-Warning 'Remote stage cleanup was not confirmed.'} } catch {Write-Warning 'Remote stage cleanup was not confirmed; its owner token remains in the private stage.'}
+    try { $Cleanup="stage='$Stage'; stage_id='$StageId'; "+(Section 'CLEANUP'); Invoke-ServiceScript $Cleanup | Out-Null; if ($LASTEXITCODE -ne 0) {Write-Warning 'Remote stage cleanup was not confirmed.'} } catch {Write-Warning 'Remote stage cleanup was not confirmed; its owner token remains in the private stage.'}
   }
   if ($RemoteActive) {Write-Warning 'Remote outcome is unknown; the private remote stage was retained for inspection.'}
   foreach ($File in @('yamlbridge','yamlbridge.gz','yamlbridge.sha256')) { $Path=Join-Path $LocalStage $File; if (Test-Path -LiteralPath $Path) {Remove-Item -LiteralPath $Path -Force} }

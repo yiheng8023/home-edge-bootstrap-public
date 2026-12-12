@@ -4,6 +4,7 @@
 
 ## v0.1.16 (2026-12-12)
 
+- Fix Windows PowerShell 5.1 transport for health tool updates and scheduled task repair. Remote shell scripts now preserve quotes and line endings.
 - Compare persisted and active rules for login and backend hosts. Exclude nested managed selectors from recommendations and ignore traffic units when reading region hints.
 - Proxy authentication, rate limits and policy denials cannot trigger failover. Failed scheduled checks suppress older results. Use A → 8 for independent checks and A → C for manual client verification.
 - Inspect OpenWrt board exports offline. OpenWrt installation remains unavailable. Existing Merlin installations should refresh scripts, the scheduler wrapper and the matching tool together. See [service routing](SERVICE_ROUTING.md). Bundled runtime versions are unchanged.
