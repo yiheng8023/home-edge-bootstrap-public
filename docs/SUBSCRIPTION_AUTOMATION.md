@@ -210,6 +210,10 @@ Run `sh /jffs/scripts/home-edge-subscription-auto.sh --check` first. It reports
 status. A successful refresh records `last_excluded_new_nodes`. With exclusions, even
 an unchanged result caches only accepted `proxies`. Do not use this cache as a full profile.
 
+When the ShellCrash save task is available, the updater verifies saved choices after reload.
+A group set to its first member may be saved explicitly or omitted. All non-default choices
+must be saved. Unknown or duplicate groups and mismatched choices trigger rollback.
+
 One project-owned cron checks every five minutes. Periodic refresh defaults to once per
 day and respects `profile-update-interval`. Demand refresh needs three consecutive
 observations of zero healthy nodes or a drop below half the prior health reference,

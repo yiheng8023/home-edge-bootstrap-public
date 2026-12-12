@@ -477,9 +477,20 @@ grep -Fq 'verification_state=pass' "$work/route.log" || attempt_failed route_not
 if [ -x "$data_dir/task/task.sh" ]; then
   capi "$api/proxies" >"$work/after.json"
   "$data_dir/task/task.sh" web_save_auto >"$work/save.log" 2>&1 || attempt_failed save_failed
-  "$jq" '.proxies|with_entries(select(.value.type=="Selector" and .value.now!=.value.all[0]))|map_values(.now)' "$work/after.json" >"$work/expected-saved.json"
-  "$jq" -Rn '[inputs|select(length>0)|split(",")|if length==2 then {key:.[0],value:.[1]} else error("unsupported saved selection") end]|from_entries' "$data_dir/configs/web_save" >"$work/actual-saved.json" || attempt_failed save_format_unsupported
-  "$jq" -ne --slurpfile expected "$work/expected-saved.json" --slurpfile actual "$work/actual-saved.json" '$expected[0]==$actual[0]' >/dev/null || attempt_failed saved_choices_mismatch
+  # A default can be omitted or explicitly saved. Every saved entry must match
+  # a live selector exactly, and every non-default selection must be present.
+  "$jq" -Rn '
+    [inputs | select(length>0) | split(",") |
+     if length==2 and all(length>0) then {key:.[0],value:.[1]}
+     else error("unsupported saved selection") end] |
+    if (map(.key)|unique|length)==length then from_entries
+    else error("duplicate saved selection") end' "$data_dir/configs/web_save" >"$work/actual-saved.json" || attempt_failed save_format_unsupported
+  "$jq" -e --slurpfile saved "$work/actual-saved.json" '
+    (.proxies | with_entries(select(.value.type=="Selector"))) as $groups |
+    ($saved[0] | to_entries | all(. as $s | $groups[$s.key].now==$s.value)) and
+    ($groups | to_entries | all(. as $g |
+      ($g.value.now|type)=="string" and ($g.value.all|index($g.value.now))!=null and
+      ($g.value.now==$g.value.all[0] or ($saved[0]|has($g.key)))))' "$work/after.json" >/dev/null || attempt_failed saved_choices_mismatch
 fi
 recovery_acquire "$tx"
 lease_valid && [ ! -f "$tx/expired" ] || attempt_failed writer_lease_lost

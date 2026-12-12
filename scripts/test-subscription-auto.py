@@ -183,8 +183,45 @@ def check_new_node_filter(parser, jq):
             print('subscription_filter_case=' + case + ':pass', flush=True)
         finally: f.close()
 
+def check_saved_selections(parser, jq):
+    # Some ShellCrash builds also save a selection that equals the first member.
+    for case, saved, valid in [
+        ('explicit_default', 'Main,Manual\nManual,A\n', True),
+        ('implicit_default', 'Main,Manual\n', True),
+        ('missing_required', 'Manual,A\n', False),
+        ('wrong_default', 'Main,Manual\nManual,B\n', False),
+        ('wrong_required', 'Main,DIRECT\n', False),
+        ('unknown', 'Main,Manual\nGhost,A\n', False),
+        ('duplicate', 'Main,DIRECT\nMain,Manual\n', False),
+    ]:
+        f = Fixture(parser, jq)
+        try:
+            state = f.root/'api-state.json'
+            api = json.loads(state.read_text())
+            api['choices']['Manual'] = 'A'
+            state.write_text(json.dumps(api))
+            task = f.root/'shellcrash/task/task.sh'
+            task.parent.mkdir()
+            task.write_text('#!/bin/sh\n[ "$1" = web_save_auto ] || exit 1\n'
+                            'printf "%s" "$F_SAVED" > "$F_ROOT/shellcrash/configs/web_save"\n')
+            task.chmod(0o700)
+            out = f.run(F_SAVED=saved)
+            assert (out.returncode == 0) == valid, (case, out.stdout, out.stderr)
+            assert json.loads(state.read_text())['choices'] == api['choices']
+            if valid:
+                assert f.status()['last_result'] == 'updated'
+            else:
+                assert 'rolled_back' in out.stdout and not (f.root/'cache/subscription.yaml').exists()
+                for p in ('source.yaml', 'live.yaml'):
+                    assert (f.root/p).read_text() == json.dumps(f.before)
+            f.assert_clean()
+            print('subscription_saved_case=' + case + ':pass', flush=True)
+        finally:
+            f.close()
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--parser',required=True);p.add_argument('--jq',default='jq');args=p.parse_args()
+    check_saved_selections(args.parser, args.jq)
     check_new_node_filter(args.parser, args.jq)
     f=Fixture(args.parser,args.jq)
     try:

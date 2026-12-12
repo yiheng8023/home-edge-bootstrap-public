@@ -6,6 +6,7 @@
 
 - The node updater compares both saved and running profiles. It excludes a new node requesting skipped certificate verification only when neither profile knows that node. All remaining nodes still go through the existing checks.
 - A downgrade for an existing node, ambiguous names, a lost manual choice or an empty result leaves the current profiles in place. Successful refreshes keep excluded nodes out of the cache and record the count.
+- Accept an explicitly saved default when it matches the live selector. Missing non-default choices, unknown or duplicate groups and incorrect values still trigger rollback.
 - On existing Merlin installations, update the subscription script and merge rules together. Run `--check` first as described in [subscription automation](SUBSCRIPTION_AUTOMATION.md). No core or parser upgrade is required.
 
 | Download | Purpose / GitHub label |
