@@ -13,7 +13,12 @@ convention.
 
 ## Portable routing preferences
 
-The launcher calls an on-demand host tool. `route_policy.py` takes a normalized graph, service observations, a reviewed catalog, preferences and a date. It has no controller or network dependency. `route_regions.py` checks individual official sources on request. `route_merlin.py` and its shell adapter own rule translation, device identity checks, validation, locking, readback and rollback. Another platform must implement and verify its own adapter. [Service routing](SERVICE_ROUTING.md) explains how this interacts with existing manual and health controls.
+The launcher calls an on-demand host tool. `route_policy.py` takes a normalized graph, service observations, a reviewed catalog, a trusted source map, preferences and a date. The host supplies the accepted service IDs and sources. Only an adapter can declare a target eligible. A group needs eligible members throughout the selection chain. It has no controller or network dependency. `route_regions.py` owns the official source list and checks individual sources on request. `route_merlin.py` and its shell adapter own rule translation, device identity checks, validation, locking, readback and rollback. Another platform must implement and verify its own adapter. [Service routing](SERVICE_ROUTING.md) explains how this interacts with existing manual and health controls.
+
+## OpenWrt board export check
+Run `ubus call system board` on an OpenWrt device you administer. Keep its JSON in a private local file. From this project root run `python3 adapters/openwrt/board.py < board.json`. On Windows PowerShell use `Get-Content -Raw .\board.json | python -B adapters/openwrt/board.py`. Output is limited to recognition status, target and version. Discard unneeded exports. A recognized board returns 0 and unverified input returns 2. This offline adapter cannot install, connect to a device or certify storage, proxy or firmware compatibility.
+
+Shell and PowerShell status and baseline checks embed the same `scripts/lib/service-health-summary.sh` over the existing read-only session. No additional router installation is needed.
 
 ## Layers
 

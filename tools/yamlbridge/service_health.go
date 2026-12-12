@@ -688,7 +688,8 @@ func shProbe(ctx context.Context, r serviceHealthRequest, s serviceHealthSpec, n
 	}
 	// Never treat rate limits, credentials or challenges as repair evidence, even
 	// if a backend accidentally supplies a contradictory coarse state.
-	if p.HTTPStatus == 429 || p.HTTPStatus == 401 || p.HTTPStatus == 407 {
+	// Keep the specific, sanitized reason when the probe already failed closed.
+	if p.State != "unknown" && (p.HTTPStatus == 429 || p.HTTPStatus == 401 || p.HTTPStatus == 407) {
 		return "unknown", false, "authentication_or_rate_limit"
 	}
 	reason := p.Reason

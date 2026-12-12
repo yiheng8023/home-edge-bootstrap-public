@@ -157,19 +157,30 @@ cat >"$tmp/service-health-helper" <<'EOF'
 [ "$#" = 1 ] && [ "$1" = --status-env ] || exit 61
 printf '%s\n' "$1" >"$SERVICE_STATUS_CALL_LOG"
 printf 'service_health_state=%s\n' "${SERVICE_STATUS_FIXTURE:-not_observed}"
-echo service_health_scope=frontend_only
+if [ -n "${SERVICE_SCOPE_FIXTURE:-}" ]; then printf 'service_health_scope=%s\n' "$SERVICE_SCOPE_FIXTURE"; fi
 echo 'raw_profile=private-marker'
 EOF
 chmod 755 "$tmp/service-health-helper"
-for source in check-router-status.sh check-router-status.ps1 audit-router-baseline.sh audit-router-baseline.ps1; do
-  awk '/^# Service status reads the last bounded report/ { emit=1 } emit { print } /^echo "service_health_scope=/ { if (emit) exit }' "$repo/scripts/$source" >"$tmp/service.fragment"
+for entry in check-router-status.sh check-router-status.ps1 audit-router-baseline.sh audit-router-baseline.ps1; do
+  grep -q 'service-health-summary.sh' "$repo/scripts/$entry" || fail "$entry omitted shared service status"
+done
+for source in lib/service-health-summary.sh; do
+  cp "$repo/scripts/$source" "$tmp/service.fragment"
+  grep -Fq 'service_health_scope=' "$tmp/remote-script" || fail "router payload omitted service summary"
   [ -s "$tmp/service.fragment" ] || fail "$source omitted cached service status"
   for value in not_configured not_observed frontend_available needs_attention unknown stale; do
     HOME_EDGE_STATUS_SERVICE_HEALTH_SCRIPT="$tmp/service-health-helper" SERVICE_STATUS_CALL_LOG="$tmp/service.call" SERVICE_STATUS_FIXTURE="$value" sh "$tmp/service.fragment" >"$tmp/service.out"
     grep -qx "service_health_state=$value" "$tmp/service.out" || fail "$source did not preserve $value"
-    grep -qx 'service_health_scope=frontend_only' "$tmp/service.out" || fail "$source omitted fixed frontend scope"
+    grep -qx 'service_health_scope=frontend_only' "$tmp/service.out" || fail "$source lost the legacy helper scope"
     [ "$(cat "$tmp/service.call")" = --status-env ] || fail "$source invoked an active probe"
     ! grep -q private-marker "$tmp/service.out" || fail "$source leaked extra helper output"
+  done
+  for scope in frontend_only transport_only mixed MIXED private-marker; do
+    expected_scope=$scope
+    case "$scope" in MIXED|private-marker) expected_scope=frontend_only ;; esac
+    HOME_EDGE_STATUS_SERVICE_HEALTH_SCRIPT="$tmp/service-health-helper" SERVICE_STATUS_CALL_LOG="$tmp/service.call" SERVICE_SCOPE_FIXTURE="$scope" sh "$tmp/service.fragment" >"$tmp/service.out"
+    grep -qx "service_health_scope=$expected_scope" "$tmp/service.out" || fail "$source mishandled scope $scope"
+    [ "$(wc -l <"$tmp/service.out")" -eq 2 ] || fail "$source forwarded extra helper fields"
   done
   HOME_EDGE_STATUS_SERVICE_HEALTH_SCRIPT="$tmp/missing-service-helper" sh "$tmp/service.fragment" >"$tmp/service.out"
   grep -qx 'service_health_state=not_configured' "$tmp/service.out" || fail "$source did not support missing old helper"

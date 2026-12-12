@@ -10,8 +10,8 @@ import sys
 import tempfile
 
 import route_merlin as adapter
-from route_policy import SOURCES, check, plan, validate
-from route_regions import refresh
+from route_policy import check, plan, validate
+from route_regions import SOURCES, refresh
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'config'
@@ -42,6 +42,11 @@ WATCH_SIGNALS = {
     'browser_challenge': ('需要浏览器验证', 'Browser challenge'),
     'rate_limited': ('请求受限', 'Rate limited'),
     'service_error': ('服务端错误', 'Server error'),
+    'proxy_authentication_required': ('代理需要认证', 'Proxy authentication required'),
+    'proxy_rate_limited': ('代理限流', 'Proxy rate limited'),
+    'proxy_policy_denied': ('代理策略拒绝连接', 'Proxy policy denied connection'),
+    'proxy_connect_rejected': ('代理未建立隧道', 'Proxy tunnel rejected'),
+    'proxy_gateway_error': ('代理上游连接错误', 'Proxy gateway error'),
     'endpoint_responded': ('有 HTTP 响应', 'HTTP response received'),
     'request_transport_failed': ('未收到 HTTP 响应', 'No HTTP response'),
     'permission_or_policy_unknown': ('权限或策略未确认', 'Permission or policy unclear'),
@@ -50,6 +55,8 @@ WATCH_SIGNALS = {
 
 
 def observation_text(state, reason, zh):
+    if reason.startswith('proxy_') and reason in WATCH_SIGNALS:
+        return WATCH_SIGNALS[reason][0 if zh else 1]
     key = state if state in ('frontend_available', 'region_denied', 'transport_failed') else reason
     return WATCH_SIGNALS.get(key, WATCH_SIGNALS['unknown'])[0 if zh else 1]
 
@@ -102,14 +109,14 @@ def settings(args):
     prefs = load(prefs_path) if prefs_path.exists() or args.preferences else {
         'version': 1, 'services': {s: 'recommend' for s in SOURCES}}
     catalog = load(args.catalog or CONFIG / 'service-regions.json')
-    validate(catalog, prefs)
+    validate(catalog, prefs, sources=SOURCES)
     if not args.catalog and CACHE.exists():
         cached = load(CACHE)
-        validate(cached, prefs)
+        validate(cached, prefs, sources=SOURCES)
         for key, item in cached['services'].items():
             if item['reviewed'] >= catalog['services'][key]['reviewed']:
                 catalog['services'][key] = item
-    validate(catalog, prefs)
+    validate(catalog, prefs, sources=SOURCES)
     return catalog, prefs
 
 
@@ -134,10 +141,11 @@ def review_regions(args, catalog, interactive):
             print(CACHE)
     if failed and not interactive:
         raise SystemExit(1)
+    return not failed
 
 
 def show(args, facts, catalog, prefs):
-    decisions = plan(catalog, prefs, facts, dt.date.today())
+    decisions = plan(catalog, prefs, facts, dt.date.today(), sources=SOURCES)
     zh = args.lang == 'zh-CN'
     print('目标 / Target', args.router)
     print('偏好 / Preferences', args.preferences or (PREFS if PREFS.exists() else SITE if SITE.exists() else 'recommend'))
@@ -155,17 +163,25 @@ def show(args, facts, catalog, prefs):
               REASONS[item['reason']][0 if zh else 1])
         if item['target']:
             print('    →', item['target'], f"({item['target_region']})")
-    if facts.get('watch'):
+    if facts.get('watch_failed'):
+        print('最近一次定时检查失败。按 8 重新检查。' if zh else
+              'The last scheduled check failed. Press 8 to retry.')
+    else:
+        show_watch(facts.get('watch'), zh)
+    print('地区来自名称和成员，仅供参考。域名规则和官方地区表不能证明账号或对话可用。'
+          if zh else 'Region labels and rule matches are hints. They do not verify account access or generation.')
+    return decisions
+
+
+def show_watch(rows, zh):
+    if rows:
         print('最近 30 分钟内的匿名检查 · 入口 / 依赖（只读）' if zh else
               'Anonymous checks within 30 minutes · entry / dependencies (read-only)')
-        for name, state, reason, *deps in facts['watch']:
+        for name, state, reason, *deps in rows:
             signals = [observation_text(state, reason, zh), *(observation_text('', d, zh) for d in deps)]
             print('   ', TITLES.get(name, name), ' / '.join(signals))
     else:
         print('暂无近期业务检查结果，见 A → 8。' if zh else 'No recent service checks. See A → 8.')
-    print('地区来自名称和成员，仅供参考。域名规则和官方地区表不能证明账号或对话可用。'
-          if zh else 'Region labels and rule matches are hints. They do not verify account access or generation.')
-    return decisions
 
 
 def review(args, catalog, prefs, operation):
@@ -216,7 +232,7 @@ def review(args, catalog, prefs, operation):
         return
     check(settings(args) == (catalog, prefs), 'settings changed')
     if operation != 'restore':
-        check(plan(catalog, prefs, facts, dt.date.today()) == results, 'plan expired')
+        check(plan(catalog, prefs, facts, dt.date.today(), sources=SOURCES) == results, 'plan expired')
     adapter.commit(args.router, snapshot, entries, operation == 'restore')
     print('应用并回读成功 / Applied and verified')
 
@@ -230,11 +246,36 @@ def customize(args, catalog, prefs):
         answer = prompt('保留 Enter，跟随原策略 keep，推荐 recommend，或按优先级填地区代码 / Enter, keep, recommend or codes (SG,JP) > ').strip()
         updated['services'][key] = (old if not answer else answer if answer in ('keep', 'recommend')
                                    else [x.strip().upper() for x in answer.split(',')])
-    validate(catalog, updated)
+    validate(catalog, updated, sources=SOURCES)
     print(PREFS, updated['services'])
     if prompt('只保存偏好到本机 / SAVE preferences locally > ') == 'SAVE':
         check(settings(args) == (catalog, prefs), 'settings changed')
         save(PREFS, updated)
+        return True
+    return False
+
+
+def client_check(zh):
+    print('用已登录的客户端分别发一条无敏感内容的消息，收到完整回复后才选 Y。结果仅在本次终端显示。'
+          if zh else 'Send a harmless message in each signed-in client. Mark Y only after a full reply. Terminal only.')
+    path = prompt('1. 网关  2. 独立代理  3. 未知  0. 取消 > ' if zh else
+                  '1. Gateway  2. Independent proxy  3. Unknown  0. Cancel > ').strip()
+    if path in ('', '0'):
+        return None
+    check(path in ('1', '2', '3'), 'invalid path')
+    result = {}
+    for key, title in TITLES.items():
+        answer = prompt(title + (' [Y 成功 / N 失败 / 回车跳过] > ' if zh else
+                                 ' [Y pass / N fail / Enter skip] > ')).strip().lower()
+        check(answer in ('y', 'n', ''), 'invalid result')
+        result[key] = {'y': 'pass', 'n': 'fail', '': 'skipped'}[answer]
+    print('client_report=manual', 'path=' + {'1': 'gateway', '2': 'independent', '3': 'unknown'}[path],
+          *(f'{k}={v}' for k, v in result.items()))
+    if 'fail' in result.values():
+        print('用 4 核对路由，再用 8 对照匿名检查。' if zh else
+              'Compare routes with 4 and anonymous checks with 8.')
+        return 1
+    return 0 if 'pass' in result.values() else None
 
 
 def main():
@@ -243,6 +284,7 @@ def main():
     ap.add_argument('--lang', choices=['zh-CN', 'en'], default='en')
     ap.add_argument('--preferences', type=Path)
     ap.add_argument('--catalog', type=Path)
+    ap.add_argument('--menu-status', type=int, default=0, help=argparse.SUPPRESS)
     actions = ap.add_mutually_exclusive_group()
     actions.add_argument('--menu', action='store_true')
     actions.add_argument('--check-regions', action='store_true', help='compare official lists without saving')
@@ -259,45 +301,67 @@ def main():
         return
     if args.catalog or args.preferences:
         ap.error('Use --review with explicit files')
+    status = args.menu_status
     while True:
         print(('\nAI 服务分流\n1. 智能推荐与应用\n2. 设置或迁移偏好\n3. 保留现有分流并返回\n'
-               '4. 查看分流与最近的业务检查\n5. 复核官方地区资料（联网）\n6. 恢复上一版受管规则\n7. 移除单项服务覆盖\n8. 立即检查已配置的服务（匿名联网，不换线）\n0. 返回')
+               '4. 查看分流与最近的业务检查\n5. 复核官方地区资料（联网）\n6. 恢复上一版受管规则\n7. 移除单项服务覆盖\n8. 立即检查已配置的服务（匿名联网，不换线）\nC. 客户端收发验收（手动）\n0. 返回')
               if args.lang == 'zh-CN' else
               '\nAI service routing\n1. Review and apply recommendations\n2. Set portable preferences\n'
               '3. Keep current routes and return\n4. Inspect active routes and recent checks\n5. Review official regions (online)\n'
-              '6. Restore previous managed rules\n7. Remove one service override\n8. Check configured services now (anonymous, no switching)\n0. Back')
+              '6. Restore previous managed rules\n7. Remove one service override\n8. Check configured services now (anonymous, no switching)\nC. Client exchange check (manual)\n0. Back')
         option = prompt('L. Language / 语言   H. Help / 帮助  > ').upper()
         if option in ('0', '3'):
-            return
-        if option == 'L':
+            return status
+        if option in ('L', 'LANGUAGE'):
             args.lang = 'en' if args.lang == 'zh-CN' else 'zh-CN'
             continue
-        if option in ('?', 'H'):
+        if option in ('?', 'H', 'HELP'):
             print(ROOT / 'docs' / ('zh-CN' if args.lang == 'zh-CN' else '') / 'SERVICE_ROUTING.md')
             print(PREFS, CACHE)
             continue
+        if option == 'C':
+            try:
+                outcome = client_check(args.lang == 'zh-CN')
+                if outcome is not None:
+                    status = outcome
+            except ValueError:
+                print('输入无效，已取消。' if args.lang == 'zh-CN' else 'Invalid entry. Check cancelled.')
+                status = 1
+            continue
+        if option not in ('1', '2', '4', '5', '6', '7', '8'):
+            print('无效选择。' if args.lang == 'zh-CN' else 'Invalid selection.')
+            continue
         try:
-            catalog, prefs = settings(args)
-            if option == '2':
-                customize(args, catalog, prefs)
-            elif option == '5':
-                review_regions(args, catalog, True)
-            elif option in ('1', '4', '6', '7', '8'):
+            if option == '8':
                 if not args.router:
                     args.router = prompt('路由器 / Router SSH (user@host) > ')
                 if args.router:
-                    if option == '8':
-                        try:
-                            check(adapter.remote(args.router, {'action': 'watch'}).strip() == b'observed')
-                        except ValueError as exc:
-                            if 'watch_not_configured' not in str(exc):
-                                raise
-                            print('请先配置 service-watch.json，按 H 查看指南。' if args.lang == 'zh-CN'
-                                  else 'Configure service-watch.json first. Press H for the guide.')
-                            continue
-                    review(args, catalog, prefs, {'1': 'apply', '4': 'status', '6': 'restore', '7': 'release', '8': 'status'}[option])
+                    show_watch(adapter.watch(args.router), args.lang == 'zh-CN')
+                    status = 0
+                continue
+            catalog, prefs = settings(args)
+            if option == '2':
+                if customize(args, catalog, prefs):
+                    status = 0
+            elif option == '5':
+                status = 0 if review_regions(args, catalog, True) else 1
+            elif option in ('1', '4', '6', '7'):
+                if not args.router:
+                    args.router = prompt('路由器 / Router SSH (user@host) > ')
+                if args.router:
+                    review(args, catalog, prefs, {'1': 'apply', '4': 'status', '6': 'restore', '7': 'release'}[option])
+                    status = 0
         except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as e:
-            error(e)
+            status = 1
+            if option == '8' and str(e) == 'watch_not_configured':
+                print('请先配置 service-watch.json，按 H 查看指南。' if args.lang == 'zh-CN'
+                      else 'Configure service-watch.json first. Press H for the guide.')
+            elif option == '8' and str(e) in ('watch_unavailable', 'watch_unverified'):
+                print('未取得有效结果。请核对路由器时间、代理地址和检查工具版本。按 H 查看指南。'
+                      if args.lang == 'zh-CN' else
+                      'No valid result. Check the router clock, proxy address and helper version. Press H for the guide.')
+            else:
+                error(e)
             args.router = None
 
 
@@ -309,7 +373,7 @@ def error(exc):
 
 if __name__ == '__main__':
     try:
-        main()
+        sys.exit(main())
     except (EOFError, KeyboardInterrupt):
         print('已中断，写入时请核对状态 / Interrupted. Verify any pending write.')
         sys.exit(130)

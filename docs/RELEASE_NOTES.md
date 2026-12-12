@@ -2,6 +2,36 @@
 
 [简体中文](zh-CN/RELEASE_NOTES.md) · [Home](../README.md)
 
+## v0.1.16 (2026-12-12)
+
+- Compare persisted and active rules for login and backend hosts. Exclude nested managed selectors from recommendations and ignore traffic units when reading region hints.
+- Proxy authentication, rate limits and policy denials cannot trigger failover. Failed scheduled checks suppress older results. Use A → 8 for independent checks and A → C for manual client verification.
+- Inspect OpenWrt board exports offline. OpenWrt installation remains unavailable. Existing Merlin installations should refresh scripts, the scheduler wrapper and the matching tool together. See [service routing](SERVICE_ROUTING.md). Bundled runtime versions are unchanged.
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.16-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.16-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.16-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.16-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.32-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/mihomo-v1.19.32-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.16-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.16-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.16-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.16-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.32-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
+
 ## v0.1.15 (2026-12-11)
 
 - The main menu groups actions with colored braces and links to this repository on GitHub. Narrow windows and plain terminals retain all shortcuts.

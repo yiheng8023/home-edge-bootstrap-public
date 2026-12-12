@@ -126,14 +126,21 @@ finally {
 if ($AuthSummary.edge_health_state -ne "controller_auth_blocked") { throw "expected controller_auth_blocked" }
 
 foreach ($ServiceState in @("not_configured", "not_observed", "frontend_available", "needs_attention", "unknown", "stale", "private-marker")) {
-  $env:EDGE_HEALTH_FIXTURE_GUIDE_OUTPUT = "$GuideFixture`nservice_health_state=$ServiceState`nservice_health_scope=private-marker"
+  $Scope = switch ($ServiceState) {
+    "frontend_available" { "frontend_only" }
+    "needs_attention" { "transport_only" }
+    "unknown" { "mixed" }
+    default { "private-marker" }
+  }
+  $ExpectedScope = if ($Scope -eq "private-marker") { "frontend_only" } else { $Scope }
+  $env:EDGE_HEALTH_FIXTURE_GUIDE_OUTPUT = "$GuideFixture`nservice_health_state=$ServiceState`nservice_health_scope=$Scope"
   $env:EDGE_HEALTH_FIXTURE_CLIENT_OUTPUT = $ClientFixture
   $Expected = $ServiceState
   if ($Expected -eq "private-marker") { $Expected = "unknown" }
   try {
     $ServiceOutput = powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo "scripts\check-edge-health.ps1") -Router user@router -Json | Out-String
     $ServiceSummary = $ServiceOutput | ConvertFrom-Json
-    if ($ServiceSummary.service_health_state -ne $Expected -or $ServiceSummary.service_health_scope -ne "frontend_only" -or $ServiceSummary.edge_health_state -ne "router_managed" -or $ServiceOutput -match 'private-marker') { throw "unsafe or blocking service state: $ServiceState" }
+    if ($ServiceSummary.service_health_state -ne $Expected -or $ServiceSummary.service_health_scope -cne $ExpectedScope -or $ServiceSummary.edge_health_state -ne "router_managed" -or $ServiceOutput -match 'private-marker') { throw "unsafe or blocking service state: $ServiceState, expected scope $ExpectedScope" }
   }
   finally { Remove-Item Env:\EDGE_HEALTH_FIXTURE_GUIDE_OUTPUT -ErrorAction SilentlyContinue; Remove-Item Env:\EDGE_HEALTH_FIXTURE_CLIENT_OUTPUT -ErrorAction SilentlyContinue }
 }

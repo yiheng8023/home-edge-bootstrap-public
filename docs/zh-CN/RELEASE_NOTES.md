@@ -2,6 +2,36 @@
 
 [English](../RELEASE_NOTES.md) · [首页](../../README.zh-CN.md)
 
+## v0.1.16（2026-12-12）
+
+- 修正登录接口、消息后端与持久规则的比较。推荐会排除嵌套受管组，流量单位不再影响地区判断。
+- 代理认证、限流和策略拒绝不会触发误切换。定时检查失败时，旧结果不再显示为最新状态。A → 8 可独立检查，A → C 可人工核实客户端收发。
+- 增加 OpenWrt 设备导出的只读识别。未启用 OpenWrt 安装。已有 Merlin 设备请同步更新脚本、计划任务入口及配套工具，参阅[服务分流指南](SERVICE_ROUTING.md)。离线运行时版本未变。
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.16-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.16-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.16-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.16-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/home-edge-bootstrap-v0.1.16-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.32-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/mihomo-v1.19.32-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.16/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.16-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.16-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.16-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.16-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.32-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
+
 ## v0.1.15（2026-12-11）
 
 - 主菜单将操作按左侧彩色括号分组，顶部提供本仓 GitHub 链接。窄窗口和纯文本终端保留全部快捷键。

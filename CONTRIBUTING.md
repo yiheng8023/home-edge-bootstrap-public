@@ -44,6 +44,8 @@ If an entry point is unavailable in your environment, state that limitation and 
 
 ## Developer Certificate of Origin
 
+CI checks the sign-off trailer on new commits in pull requests and pushes to main. Before pushing, run `git log -1 --format=%B` and check the last lines. The automated check verifies the trailer format only. It cannot certify authorship or licensing rights for you.
+
 Every commit must carry a Developer Certificate of Origin sign-off. Add it with `git commit --signoff` or include this trailer using your real name and an email address you are authorized to use:
 
 ```text

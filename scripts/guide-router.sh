@@ -103,7 +103,11 @@ case "$service_health_state" in
   not_configured|not_observed|frontend_available|needs_attention|unknown|stale) ;;
   *) service_health_state=unknown ;;
 esac
-service_health_scope=frontend_only
+service_health_scope=$(get_state service_health_scope)
+case "$service_health_scope" in
+  frontend_only|transport_only|mixed) ;;
+  *) service_health_scope=frontend_only ;;
+esac
 self_heal_registration_state=$(get_state self_heal_registration_state)
 self_heal_boot_hook_state=$(get_state self_heal_boot_hook_state)
 lifecycle_reconciler_state=$(get_state lifecycle_reconciler_state)

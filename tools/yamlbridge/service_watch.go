@@ -103,10 +103,8 @@ func watchTransport(ctx context.Context, proxy, host string, timeout time.Durati
 	switch {
 	case ctx.Err() != nil:
 		e.Reason = "probe_cancelled"
-	case err != nil && status == 0:
-		e.State, e.Reason = "transport_failed", "request_transport_failed"
 	case err != nil:
-		e.Reason = "transport_or_body_incomplete"
+		e.State, e.Reason = classifyProbeRequestError(status, err)
 	case status == 401 || status == 407:
 		e.Reason = "authentication_required"
 	case status == 403:

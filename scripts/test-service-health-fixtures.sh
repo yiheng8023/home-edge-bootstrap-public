@@ -86,21 +86,45 @@ unset FIXTURE_INTERCEPT
 # No repair registration, no controller, no exclusive selector. A stale watch
 # must not look healthy, and a broken watch cannot block independent repair.
 mv "$fixture/site/service-health.json" "$fixture/registration"
-echo '{}' >"$fixture/site/service-watch.json"
+echo '{"services":[{"name":"custom","host":"app.example.org"}]}' >"$fixture/site/service-watch.json"
+sh "$fixture/run.sh" --status-env | grep -qx service_health_scope=transport_only
+if FIXTURE_INVALID_WATCH=1 sh "$fixture/run.sh" --scheduled >"$fixture/failed" 2>&1; then
+  echo "failed scheduled observation reported success" >&2; exit 1
+fi
+grep -qx service_watch_state=check_failed "$fixture/failed"
+sh "$fixture/run.sh" --status-env | grep -qx service_health_state=needs_attention
+sh "$fixture/run.sh" --watch-status | grep -qx service_watch_state=check_failed
+: >"$fixture/watch-calls"
 sh "$fixture/run.sh" --scheduled >"$fixture/watch-run"
 sh "$fixture/run.sh" --scheduled | grep -qx service_watch_state=not_due
 sh "$fixture/run.sh" --status-env | grep -qx service_health_state=needs_attention
 sh "$fixture/run.sh" --status | "$JQ_BIN" -e '.mode=="observe" and .account_verified==false' >/dev/null
 [ "$(wc -l <"$fixture/watch-calls" | tr -d ' ')" = 1 ]
 [ ! -e "$HOME_EDGE_WRITE_LOCK_DIR" ] && [ ! -e "$fixture/calls" ]
-echo '{"changed":true}' >"$fixture/site/service-watch.json"
+"$JQ_BIN" '.services=[]' "$fixture/state/watch.json" >"$fixture/empty"
+mv "$fixture/empty" "$fixture/state/watch.json"
+sh "$fixture/run.sh" --scheduled >"$fixture/recheck"
+[ "$(wc -l <"$fixture/watch-calls" | tr -d ' ')" = 2 ]
+printf 'bad json\n' >"$fixture/state/watch.json"
+sh "$fixture/run.sh" --watch-status | grep -qx service_watch_state=check_failed
+sh "$fixture/run.sh" --scheduled >"$fixture/recovered"
+echo '{"services":[{"name":"gemini","dependencies":["api.example.org"]}]}' >"$fixture/site/service-watch.json"
+sh "$fixture/run.sh" --status-env | grep -qx service_health_scope=mixed
 sh "$fixture/run.sh" --watch-status | grep -qx service_watch_state=stale
 sh "$fixture/run.sh" --check | "$JQ_BIN" -e '.mode=="observe"' >/dev/null
+echo '{"services":[{"name":"gemini"}]}' >"$fixture/site/service-watch.json"
+sh "$fixture/run.sh" --status-env | grep -qx service_health_scope=frontend_only
 mv "$fixture/registration" "$fixture/site/service-health.json"
+echo '{"services":[{"name":"custom","host":"app.example.org"}]}' >"$fixture/site/service-watch.json"
+sh "$fixture/run.sh" --status-env | grep -qx service_health_scope=mixed
 echo '{"invalid":true}' >"$fixture/site/service-watch.json"
-FIXTURE_INVALID_WATCH=1 sh "$fixture/run.sh" --scheduled >"$fixture/dual" 2>&1
+if FIXTURE_INVALID_WATCH=1 sh "$fixture/run.sh" --scheduled >"$fixture/dual" 2>&1; then
+  echo "successful repair hid observation failure" >&2; exit 1
+fi
 grep -qx service_watch_state=check_failed "$fixture/dual"
 [ "$(cat "$fixture/mode")" = auto ]
+if FIXTURE_INVALID_WATCH=1 sh "$fixture/run.sh" --scheduled >"$fixture/dual-skip" 2>&1; then exit 1; fi
+grep -qx service_health_state=not_due "$fixture/dual-skip"
 rm "$fixture/site/service-watch.json" "$fixture/calls" "$fixture/state/last-run"
 
 # Reject the original registration before acquiring a write lock or probing.

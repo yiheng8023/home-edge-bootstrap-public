@@ -66,11 +66,7 @@ func serviceProxyObserver(ctx context.Context, profile, endpoint string, timeout
 		return finishProxyObservation(result), nil
 	}
 	if requestErr != nil {
-		result.Reason = "transport_or_body_incomplete"
-		if status == 0 {
-			result.State = "transport_failed"
-			result.Reason = "request_transport_failed"
-		}
+		result.State, result.Reason = classifyProbeRequestError(status, requestErr)
 		return finishProxyObservation(result), nil
 	}
 	classified := classifyServiceResponse(profile, status, body, location)

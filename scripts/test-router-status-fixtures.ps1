@@ -55,6 +55,8 @@ try {
   $GitRoot = Join-Path $Base "clean-git-source"
   New-Item -ItemType Directory -Force (Join-Path $GitRoot "scripts") | Out-Null
   Copy-Item -LiteralPath (Join-Path $Repo "scripts\check-router-status.ps1") -Destination (Join-Path $GitRoot "scripts\check-router-status.ps1")
+  New-Item -ItemType Directory -Force (Join-Path $GitRoot "scripts\lib") | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Repo 'scripts\lib\service-health-summary.sh') -Destination (Join-Path $GitRoot 'scripts\lib')
   Set-Content -LiteralPath (Join-Path $GitRoot "tracked.txt") -Encoding ASCII -Value "clean"
   & $GitExe -C $GitRoot init --quiet
   & $GitExe -C $GitRoot config user.name "Fixture User"
@@ -94,6 +96,8 @@ try {
   $NoDotGitRoot = Join-Path $Base "source-without-dot-git"
   New-Item -ItemType Directory -Force (Join-Path $NoDotGitRoot "scripts") | Out-Null
   Copy-Item -LiteralPath (Join-Path $Repo "scripts\check-router-status.ps1") -Destination (Join-Path $NoDotGitRoot "scripts\check-router-status.ps1")
+  New-Item -ItemType Directory -Force (Join-Path $NoDotGitRoot "scripts\lib") | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Repo 'scripts\lib\service-health-summary.sh') -Destination (Join-Path $NoDotGitRoot 'scripts\lib')
   $NoDotGitCapture = Join-Path $Base "no-dot-git.remote.sh"
   $Result = Invoke-StatusHelper -SourceRoot $NoDotGitRoot -PathValue "$FakeBin;$OldPath" -CapturePath $NoDotGitCapture
   if ($Result.Status -ne 42) {
@@ -151,8 +155,11 @@ try {
   foreach ($Field in @("deployment_provenance_state", "deployment_source_commit", "deployment_content_id")) {
     if ($Source -notmatch $Field) { throw "PowerShell status helper lacks safe provenance field: $Field" }
   }
-  foreach ($CachedStatusSource in @($Source, $AuditSource)) {
-    foreach ($LeafText in @("--status-env", "service_health_state=not_configured", "service_health_state=not_observed", "service_health_scope=frontend_only", "HOME_EDGE_STATUS_SERVICE_HEALTH_SCRIPT")) {
+  foreach ($Entry in @($Source, $AuditSource)) {
+    if (-not $Entry.Contains('service-health-summary.sh')) { throw "Missing shared service-status helper" }
+  }
+  foreach ($CachedStatusSource in @((Read-CapturedRemoteScript -CapturePath $NoGitExeCapture))) {
+    foreach ($LeafText in @("--status-env", "service_health_state=not_configured", "service_health_state=not_observed", "service_health_scope=frontend_only", "transport_only", "mixed", "HOME_EDGE_STATUS_SERVICE_HEALTH_SCRIPT")) {
       if ($CachedStatusSource -notmatch [regex]::Escape($LeafText)) { throw "native cached service-status integration missing: $LeafText" }
     }
   }

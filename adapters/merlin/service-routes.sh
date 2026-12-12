@@ -12,6 +12,33 @@ record=$state/lifecycle/service-routes.json
 lock=/tmp/home-edge-bootstrap-write.lock
 secret=$state/CONTROLLER_SECRET.local
 helper=/jffs/scripts/home-edge-secure-temp.sh
+request_b64='__REQUEST_B64__'
+action=$(printf '%s' "$request_b64" | base64 -d | jq -er '.action') || fail request
+watch_summary() {
+  jq -sce --arg digest "$1" --argjson now "$(date +%s)" '
+    def safe: type=="string" and test("^[a-z][a-z0-9_-]{0,47}$");
+    select(length==1) | .[0] |
+    select(.schema_version==1 and .mode=="observe" and
+      ($digest=="" or .config_sha256==$digest) and
+      .account_verified==false and .egress_bound==false and (.observed_at|type)=="number" and
+      .observed_at<=$now and $now-.observed_at<=1800) |
+    .services | select(type=="array" and length>0 and length<=8) |
+    select(all(.[]; (.name|safe) and (.probe_state|safe) and (.probe_reason|safe) and
+      (.dependencies|type=="array" and length<=3 and all(.[]; .reason|safe)))) |
+    map({name,probe_state,probe_reason,dependencies:[.dependencies[].reason]})'
+}
+if [ "$action" = watch ]; then
+  observer=/jffs/scripts/home-edge-service-health.sh
+  [ -d "$state" ] && [ ! -L "$state" ] && [ ! -L /jffs/scripts ] &&
+    [ -f "$observer" ] && [ ! -L "$observer" ] && [ -f "$state/service-watch.json" ] &&
+    [ ! -L "$state/service-watch.json" ] || fail watch_not_configured
+  # The helper verifies the configuration hash. Do not depend on a second
+  # inspection of the controller, routing mode or selector ownership.
+  observation=$(sh "$observer" --watch </dev/null 2>/dev/null) || fail watch_unavailable
+  [ "$(printf '%s' "$observation" | wc -c)" -le 65536 ] || fail watch_unverified
+  printf '%s' "$observation" | watch_summary '' || fail watch_unverified
+  exit 0
+fi
 for p in "$base" "$base/yamls" "$state" "$state/lifecycle" /tmp/ShellCrash /jffs/scripts; do
   [ -d "$p" ] && [ ! -L "$p" ] || fail installation_required
 done
@@ -102,10 +129,9 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
-printf '%s' '__REQUEST_B64__' | base64 -d >"$work/request"
-action=$(jq -er '.action' "$work/request")
+printf '%s' "$request_b64" | base64 -d >"$work/request"
 case "$action" in
-  inspect|watch) ;;
+  inspect) ;;
   apply|restore)
     mkdir "$lock" 2>/dev/null || fail busy
     held=1
@@ -114,14 +140,6 @@ case "$action" in
     date +%s >"$lock/started_at" ;;
   *) fail request ;;
 esac
-if [ "$action" = watch ]; then
-  observer=/jffs/scripts/home-edge-service-health.sh
-  [ -f "$observer" ] && [ ! -L "$observer" ] && [ -f "$state/service-watch.json" ] || fail watch_not_configured
-  sh "$observer" --watch >"$work/observation" 2>/dev/null || fail watch_unavailable
-  jq -e '.mode=="observe" and .account_verified==false and .egress_bound==false' "$work/observation" >/dev/null || fail watch_unverified
-  echo observed
-  exit 0
-fi
 jq -nr --rawfile key "$secret" '($key|rtrimstr("\n")) as $s |
   if ($s|length)>0 and ($s|test("[\r\n\u0000]")|not) then "header = "+(("Authorization: Bearer "+$s)|tojson)
   else error("invalid controller") end' >"$work/auth"
@@ -164,20 +182,24 @@ if [ "$action" = inspect ]; then
   # Display only a fresh summary for the current watch definition. No response
   # content, custom host names or registration data are sent to the menu.
   observed=/tmp/home-edge-service-health/watch.json
+  failure=/tmp/home-edge-service-health/watch.failed
+  watch_failed=false
   echo '[]' >"$work/watch"
   if [ -f "$state/service-watch.json" ] && [ ! -L "$state/service-watch.json" ] &&
-     [ -f "$observed" ] && [ ! -L "$observed" ] && [ "$(wc -c <"$observed")" -le 65536 ]; then
-    jq -ce --arg digest "$(hash "$state/service-watch.json")" --argjson now "$(date +%s)" '
-      select(.schema_version==1 and .mode=="observe" and .config_sha256==$digest and
-        .account_verified==false and .egress_bound==false and (.observed_at|type)=="number" and
-        .observed_at<=$now and $now-.observed_at<=1800) |
-      .services[:8]|map({name,probe_state,probe_reason,dependencies:[.dependencies[:3][]|.reason]})' \
-      "$observed" >"$work/watch" 2>/dev/null || echo '[]' >"$work/watch"
+     digest=$(hash "$state/service-watch.json") && [ -n "$digest" ]; then
+    if [ -f "$failure" ] && [ ! -L "$failure" ] && grep -Fqx "$digest" "$failure"; then
+      watch_failed=true
+    elif [ -f "$observed" ] && [ ! -L "$observed" ] && [ "$(wc -c <"$observed")" -le 65536 ]; then
+      watch_summary "$digest" <"$observed" >"$work/watch" 2>/dev/null || echo '[]' >"$work/watch"
+    fi
   fi
   # No subscription URLs, source YAML, connection history or credentials leave the router.
-  jq -c --arg snapshot_hash "$snapshot_hash" --slurpfile watch "$work/watch" --slurpfile graph "$work/nodes" --slurpfile meta "$work/meta" --rawfile overlay "$work/custom" '
-    {snapshot_hash:$snapshot_hash,watch:$watch[0],nodes:$graph[0],managed:$meta[0].current,previous:$meta[0].previous,
-     overlay:($overlay|split("\n")|map(select(test("^ *- +DOMAIN(-SUFFIX)?,[^,]*(claude|anthropic|openai|chatgpt|oaistatic|oaistatsig|oaiusercontent|gemini|bard|aistudio|generativelanguage)"))|sub("^ *- +";""))),
+  jq -c --arg snapshot_hash "$snapshot_hash" --argjson watch_failed "$watch_failed" --slurpfile watch "$work/watch" --slurpfile graph "$work/nodes" --slurpfile meta "$work/meta" --rawfile overlay "$work/custom" '
+    {snapshot_hash:$snapshot_hash,watch:$watch[0],watch_failed:$watch_failed,nodes:$graph[0],managed:$meta[0].current,previous:$meta[0].previous,
+     overlay:($overlay|split("\n")|map(
+       select(test("^ *- +[\"\u0027]?DOMAIN(-SUFFIX)?,[^,]*(claude|anthropic|openai|chatgpt|oaistatic|oaistatsig|oaiusercontent|gemini|bard|aistudio|generativelanguage)";"i")) |
+       sub("^ *- +";"") | sub("[[:space:]]+#.*$";"") | sub("[[:space:]]+$";"") |
+       if startswith("\"") then fromjson? elif startswith("\u0027") and endswith("\u0027") then .[1:-1] | gsub("\u0027\u0027";"\u0027") else . end)),
      rules:map(select(.type|IN("Match","DomainKeyword","DomainSuffix","Domain","RuleSet","GeoSite","DomainRegex","DomainWildcard","AND","OR","NOT","SubRules"))|[.type,.payload,.proxy])}' "$work/rules"
   exit 0
 fi

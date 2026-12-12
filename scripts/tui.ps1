@@ -612,12 +612,15 @@ function Show-ServiceRoutes {
       if (-not $Python) { continue }
       & $Python.Source -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>$null
       if ($LASTEXITCODE -ne 0) { continue }
-      $Options = @('-B', '-X', 'utf8', $Tool, '--menu', '--lang', $Language)
+      $Options = @('-B', '-X', 'utf8', $Tool, '--menu', '--lang', $Language, '--menu-status', "$script:LastActionStatus")
       if ($script:Router) { $Options += @('--router', $script:Router) }
       & $Python.Source @Options
+      $script:LastActionStatus = $LASTEXITCODE
+      if ($LASTEXITCODE -eq 130) { $script:Interrupted = $true }
       return
     }
   }
+  $script:LastActionStatus = 2
   Write-UiText "请安装 Python 3.9+ 并使用完整项目目录。其他菜单仍可用。" "Use Python 3.9+ and the complete project folder. Other menus remain available."
 }
 $script:MenuPage = "main"

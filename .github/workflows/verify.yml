@@ -10,6 +10,36 @@ permissions:
   contents: read
 
 jobs:
+  dco:
+    name: Contributor sign-off
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check new commits only
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -eu
+          range="$BASE..$HEAD_SHA"
+          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            range="$HEAD_SHA^!"
+          fi
+          commits=$(git rev-list "$range")
+          failed=0
+          for sha in $commits; do
+            if ! git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha" |
+              grep -E '^[^<>]+ <[^<>[:space:]]+@[^<>[:space:]]+>$' >/dev/null; then
+              echo "::error::Missing DCO sign-off on $sha. See CONTRIBUTING.md."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
   subscription-behavior:
     name: Guarded subscription and dashboard behavior
     runs-on: ubuntu-latest

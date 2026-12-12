@@ -464,13 +464,9 @@ func serviceProbeWithRuntime(profile, configPath, nodeName, corePath string, tim
 		return result, nil
 	}
 	if err != nil {
-		result.Reason = "transport_or_body_incomplete"
+		result.State, result.Reason = classifyProbeRequestError(status, err)
 		result.HTTPStatus = status
 		result.EgressBound = true
-		if status == 0 {
-			result.State = "transport_failed"
-			result.Reason = "request_transport_failed"
-		}
 		return result, nil
 	}
 	if ctx.Err() != nil {
@@ -566,12 +562,45 @@ func probeCoreEnvironment() []string {
 	return clean
 }
 
+// Keep only the proxy's CONNECT status. Its message, headers and body are
+// neither origin evidence nor safe diagnostic fields.
+type proxyConnectError int
+
+func (proxyConnectError) Error() string { return "probe proxy rejected CONNECT" }
+
+func classifyProbeRequestError(status int, err error) (state, reason string) {
+	if _, ok := err.(proxyConnectError); ok {
+		switch status {
+		case http.StatusUnauthorized, http.StatusProxyAuthRequired:
+			return "unknown", "proxy_authentication_required"
+		case http.StatusTooManyRequests:
+			return "unknown", "proxy_rate_limited"
+		case http.StatusForbidden:
+			return "unknown", "proxy_policy_denied"
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return "transport_failed", "proxy_gateway_error"
+		default:
+			return "unknown", "proxy_connect_rejected"
+		}
+	}
+	if status == 0 {
+		return "transport_failed", "request_transport_failed"
+	}
+	return "unknown", "transport_or_body_incomplete"
+}
+
 func requestProbeFrontend(ctx context.Context, proxyAddress, target string) (int, []byte, string, error) {
 	proxy, err := url.Parse(proxyAddress)
 	if err != nil {
 		return 0, nil, "", errors.New("invalid probe proxy")
 	}
 	transport := &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
+	transport.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, response *http.Response) error {
+		if response.StatusCode != http.StatusOK {
+			return proxyConnectError(response.StatusCode)
+		}
+		return nil
+	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -583,6 +612,10 @@ func requestProbeFrontend(ctx context.Context, proxyAddress, target string) (int
 	req.Header.Set("Accept", "text/html,application/json")
 	response, err := client.Do(req)
 	if err != nil {
+		var rejected proxyConnectError
+		if errors.As(err, &rejected) {
+			return int(rejected), nil, "", rejected
+		}
 		return 0, nil, "", errors.New("probe request failed")
 	}
 	defer response.Body.Close()

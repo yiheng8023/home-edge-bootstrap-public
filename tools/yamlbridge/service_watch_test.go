@@ -4,11 +4,77 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func rejectingConnectProxy(t *testing.T, status int) string {
+	t.Helper()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			t.Errorf("expected CONNECT, got %s", r.Method)
+		}
+		w.Header().Set("Location", "https://accounts.google.com/ServiceLogin?private=1")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"error":{"code":"unsupported_country_region_territory"}}`))
+	}))
+	t.Cleanup(proxy.Close)
+	return proxy.URL
+}
+
+func TestServiceWatchDistinguishesProxyRejectionFromOriginResponse(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		state  string
+		reason string
+		alert  bool
+	}{
+		{401, "unknown", "proxy_authentication_required", false},
+		{407, "unknown", "proxy_authentication_required", false},
+		{429, "unknown", "proxy_rate_limited", false},
+		{403, "unknown", "proxy_policy_denied", false},
+		{302, "unknown", "proxy_connect_rejected", false},
+		{502, "transport_failed", "proxy_gateway_error", true},
+		{503, "transport_failed", "proxy_gateway_error", true},
+		{504, "transport_failed", "proxy_gateway_error", true},
+	} {
+		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
+			req := watchRequest{Schema: 1, Proxy: rejectingConnectProxy(t, tc.status), Timeout: 3,
+				Services: []watchService{{Name: "openai", Dependencies: []string{"api.openai.com"}}, {Name: "other", Host: "other.example"}}}
+			dir := t.TempDir()
+			cfg, report := filepath.Join(dir, "config"), filepath.Join(dir, "report")
+			raw, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cfg, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"service-watch", cfg, report}); err != nil {
+				t.Fatal(err)
+			}
+			var result watchReport
+			data, err := os.ReadFile(report)
+			if err != nil || json.Unmarshal(data, &result) != nil || len(result.Services) != 2 ||
+				len(result.Services[0].Dependencies) != 1 || result.EgressBound || result.AccountVerified {
+				t.Fatal("missing or invalid watch evidence")
+			}
+			for _, s := range result.Services {
+				if s.Probe != tc.state || s.Reason != tc.reason || s.Status != tc.status || s.Attention != tc.alert {
+					t.Errorf("incorrect proxy verdict: %+v", s)
+				}
+			}
+			if dep := result.Services[0].Dependencies[0]; dep != (watchEndpoint{tc.state, tc.reason, tc.status}) {
+				t.Errorf("incorrect dependency verdict: %+v", dep)
+			}
+		})
+	}
+}
 
 func TestServiceWatchNoRegistrationOrAccountAndNoAuthority(t *testing.T) {
 	old := serviceProxyRequest

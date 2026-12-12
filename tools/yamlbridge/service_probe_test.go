@@ -297,6 +297,49 @@ func TestProbeTransportFailureRequiresNoHTTPResponse(t *testing.T) {
 	}
 }
 
+func TestConnectRefusalsCannotTriggerNodeRepair(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		reason string
+	}{
+		{407, "proxy_authentication_required"},
+		{429, "proxy_rate_limited"},
+		{403, "proxy_policy_denied"},
+	} {
+		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
+			proxy := rejectingConnectProxy(t, tc.status)
+			observed, err := serviceProxyObserver(context.Background(), "openai", proxy, 3*time.Second)
+			if err != nil || observed.State != "unknown" || observed.Reason != tc.reason ||
+				observed.HTTPStatus != tc.status || observed.EgressBound || observed.PolicyAction == "select_candidate" {
+				t.Fatalf("wrong read-only observation: %+v %v", observed, err)
+			}
+			f := newHealthFixture(t)
+			f.r.FailChecks = 1
+			source := writeProbeFixture(t, strings.ReplaceAll(probeFixture, "candidate", "bad"))
+			healthyCandidate := serviceHealthProbe
+			serviceHealthProbe = func(ctx context.Context, profile, config, node, core string, timeout time.Duration) (serviceProbeResult, error) {
+				if node != "bad" {
+					return healthyCandidate(ctx, profile, config, node, core, timeout)
+				}
+				return serviceProbeWithRuntime(profile, source, node, core, timeout, serviceProbeRuntime{
+					baseContext: ctx, verifyBypass: func(int) bool { return true },
+					start: func(context.Context, string, string, string, string) (func() error, error) {
+						return func() error { return nil }, nil
+					},
+					request: func(ctx context.Context, _, target string) (int, []byte, string, error) {
+						return requestProbeFrontend(ctx, proxy, target)
+					},
+				})
+			}
+			got := f.tick().Services[0]
+			if got.State != "unknown" || got.ProbeState != "unknown" || got.ProbeReason != tc.reason ||
+				got.Failures != 0 || len(f.puts) != 0 {
+				t.Fatalf("wrong isolated probe verdict: %+v, writes: %v", got, f.puts)
+			}
+		})
+	}
+}
+
 func TestProbeCleanupFailureInvalidatesVerdict(t *testing.T) {
 	r, err := serviceProbeWithRuntime("openai", writeProbeFixture(t, probeFixture), "candidate", "fixture", time.Second, serviceProbeRuntime{verifyBypass: func(int) bool { return true }, start: func(context.Context, string, string, string, string) (func() error, error) {
 		return func() error { return errors.New("fixture failure") }, nil

@@ -714,11 +714,14 @@ service_routes() {
   if [ -f "$repo/scripts/service-routes.py" ]; then
     for py in python3 python; do
       if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
-        "$py" -B -X utf8 "$repo/scripts/service-routes.py" --menu --lang "$language" --router "$router"
-        return
+        "$py" -B -X utf8 "$repo/scripts/service-routes.py" --menu --lang "$language" --router "$router" --menu-status "$last_action_status"
+        last_action_status=$?
+        [ "$last_action_status" != 130 ] || exit 130
+        return 0
       fi
     done
   fi
+  last_action_status=2
   heb_ui_text '请安装 Python 3.9+ 并使用完整项目目录。其他菜单仍可用。' 'Use Python 3.9+ and the complete project folder. Other menus remain available.'
 }
 menu_page=main

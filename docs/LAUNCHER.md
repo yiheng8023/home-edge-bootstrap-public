@@ -25,7 +25,7 @@ integration; this change does not claim complete separation of all existing devi
 
 ## Menu, local help and language
 
-The main menu shows this repository’s GitHub URL at the top. Open it with your terminal’s link gesture or copy the address. Colored labels and braces group actions on the left. Below 70 columns or with redirected output, the menu uses a compact single column. Set `NO_COLOR=1` or pass `--no-color` (PowerShell `-NoColor`) to suppress colors and link escapes. Shortcuts stay the same. `A → 4` shows routes and recent results. `A → 8` runs anonymous checks for configured services.
+The main menu shows this repository’s GitHub URL at the top. Open it with your terminal’s link gesture or copy the address. Colored labels and braces group actions on the left. Below 70 columns or with redirected output, the menu uses a compact single column. Set `NO_COLOR=1` or pass `--no-color` (PowerShell `-NoColor`) to suppress colors and link escapes. Shortcuts stay the same. `A → 4` shows routes and recent results. `A → 8` runs anonymous checks for configured services. `A → C` summarizes manual results in this terminal without connecting or saving.
 
 These keys apply to the main menu. Number keys can have different meanings in submenus.
 
@@ -48,7 +48,7 @@ Help choices are **1 Getting started, 2 Safety, 3 Recovery, 4 Actual documents,
 2 Decommission this project, 0 Back**. `R` keeps its old direct route to the project refresh
 plan. Command-line `--help` / `-Help` still prints full help without entering a menu.
 
-Enter `0` to go back one level. In AI service routing, `H` or `?` shows guide and configuration paths.
+Enter `0` to go back one level. In AI service routing, `H`, `?` or `help` shows guide and configuration paths. Use `L` or `language` to switch languages. Returning to the main menu preserves the last action’s exit status.
 There, `6` opens the restore review. Writing requires `APPLY`.
 End of input (EOF) in the main, help or maintenance menu exits the guide.
 After a failure, review the recovery hint. Navigation preserves the failure status. Help, language and menu navigation do not contact the network,

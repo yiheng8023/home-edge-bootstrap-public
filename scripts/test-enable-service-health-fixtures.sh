@@ -17,7 +17,8 @@ repo=pathlib.Path(sys.argv[1]).resolve();entry=repo/'scripts/enable-service-heal
 shell=os.environ['F_FIXTURE_SH'];cygpath=os.environ['F_FIXTURE_CYGPATH']
 def posix(path):
  return subprocess.check_output([cygpath,'-u',str(path)],text=True).strip() if os.name=='nt' else str(path)
-binary=b'#!/bin/sh\n[ "$1" = --help ] && { echo "yamlbridge service-health REQUEST NEW_REPORT"; exit 0; }; exit 2\n'
+legacy=b'#!/bin/sh\n[ "$1" = --help ] && { echo "yamlbridge service-health REQUEST NEW_REPORT"; exit 0; }; exit 2\n'
+binary=legacy.replace(b'exit 0;', b'echo "yamlbridge service-watch REQUEST NEW_REPORT"; exit 0;')
 def put(path,text,mode=0o700):
  path.parent.mkdir(parents=True,exist_ok=True)
  with path.open('w',encoding='utf-8',newline='\n') as stream:stream.write(text)
@@ -108,6 +109,10 @@ printf '%s:%s:%s:%s\\n' "$1" "${SERVICE_HEALTH_PROFILES:-}" "${SERVICE_HEALTH_GO
  (runtime/'yamlbridge.sha256').write_text(hashlib.sha256(binary).hexdigest()+'\n')
  run({'APPLY':'1','F_SETUP_FAIL':'1'},False);assert gzip.decompress((runtime/'yamlbridge.gz').read_bytes())==binary,'compatible tools lost after setup boundary'
  unchanged_setup=(root/'setup').read_bytes()
+ old_tool=root/'old-yamlbridge';old_tool.write_bytes(legacy)
+ run({'TOOLS_ONLY':'1','APPLY':'1','SERVICE_HEALTH_PREBUILT':str(old_tool),
+      'SERVICE_HEALTH_PREBUILT_SHA256':hashlib.sha256(legacy).hexdigest()},False)
+ assert gzip.decompress((runtime/'yamlbridge.gz').read_bytes())==binary,'older helper replaced watch capability'
  run({'TOOLS_ONLY':'1','F_SETUP_FAIL':'1'})
  run({'TOOLS_ONLY':'1','APPLY':'1','F_SETUP_FAIL':'1'})
  assert (root/'setup').read_bytes()==unchanged_setup,'tools-only update touched service routing'

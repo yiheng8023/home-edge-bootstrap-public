@@ -46,6 +46,8 @@ sh scripts/verify-local.sh
 
 ## Developer Certificate of Origin
 
+CI 会检查拉取请求和推送到 main 的新增提交。推送前可运行 `git log -1 --format=%B` 查看末尾的签署行。自动检查只核对格式，贡献者仍需自行确认署名和授权。
+
 每个提交都必须带有 Developer Certificate of Origin 签署。可使用 `git commit --signoff`，
 或用你有权使用的真实姓名和电子邮件地址添加以下 trailer：
 

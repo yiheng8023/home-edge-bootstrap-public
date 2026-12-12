@@ -6,7 +6,7 @@ on:
       version:
         description: Release version to verify
         required: true
-        default: v0.1.15
+        default: v0.1.16
   push:
     tags:
       - "v*"

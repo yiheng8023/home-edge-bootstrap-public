@@ -4,7 +4,15 @@ import re
 import urllib.request
 from html.parser import HTMLParser
 
-from route_policy import SOURCES, check
+from route_policy import check
+
+# The caller supplies this trusted list to the planner. A local catalog cannot
+# add a download location or grant a new service routing capabilities.
+SOURCES = {
+    'openai': 'https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories',
+    'anthropic': 'https://www.anthropic.com/legal/supported-regions',
+    'gemini': 'https://support.google.com/gemini/answer/13575153?hl=en',
+}
 
 # Fixed English country names, not arbitrary page snippets or user-entered aliases.
 NAMES = {
@@ -22,19 +30,30 @@ class Rows(HTMLParser):
     def __init__(self):
         super().__init__()
         self.rows = []
-        self.tag = None
+        self.tags = []
+        self.parts = []
+
+    def finish_row(self):
+        text = ' '.join(''.join(self.parts).split())
+        if text:
+            self.rows.append(text)
+        self.parts.clear()
 
     def handle_starttag(self, tag, attrs):
-        if tag in ('li', 'p'):
-            self.tag = tag
+        if tag in ('li', 'p', 'td'):
+            self.finish_row()
+            self.tags.append(tag)
+        elif tag == 'br' and self.tags:
+            self.finish_row()
 
     def handle_endtag(self, tag):
-        if tag == self.tag:
-            self.tag = None
+        if self.tags and tag == self.tags[-1]:
+            self.tags.pop()
+            self.finish_row()
 
     def handle_data(self, data):
-        if self.tag and data.strip():
-            self.rows.append(' '.join(data.split()))
+        if self.tags:
+            self.parts.append(data)
 
 
 def extract(html):
@@ -47,6 +66,12 @@ def extract(html):
           and all(k in countries for k in ('Brazil', 'Canada', 'Germany', 'India', 'Mexico', 'Zambia'))
           and all(len(k) < 110 for k in countries), 'country list changed format')
     found = set(countries)
+    # Ambiguous qualifications must not turn a previously listed region into
+    # an apparent removal just because a publisher added explanatory text.
+    for name in NAMES.values():
+        if name not in found:
+            check(not any(row.startswith((name + ' (', name + '*', name + ' [', name + ':'))
+                          for row in countries), 'qualified region needs manual review')
     if 'United States of America' in found:
         found.add('United States')
     result = {code for code, name in NAMES.items() if name in found}

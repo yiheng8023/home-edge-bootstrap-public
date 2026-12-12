@@ -6,7 +6,12 @@
 
 ## 可迁移的分流偏好
 
-引导器按需调用电脑端工具。`route_policy.py` 只接收归一化的组与节点、服务观察、已复核的地区资料、偏好和日期，无需网络或控制器。`route_regions.py` 按需分别检查官方来源。`route_merlin.py` 和配套 shell 适配器负责规则翻译、设备核验、锁、回读和回退。其他平台需实现并验证自己的适配器。与既有手动选择、服务健康流程的关系见[服务分流指南](SERVICE_ROUTING.md)。
+引导器按需调用电脑端工具。`route_policy.py` 只接收归一化的组与节点、服务观察、已复核的地区资料、可信来源表、偏好和日期，无需网络或控制器。`route_regions.py` 维护官方来源表，按需逐项复核。宿主显式提供允许的服务和来源，适配器声明哪些成员可供推荐。任一层包含受保护或未获确认的成员，整个组都不会被推荐。`route_merlin.py` 和配套 shell 适配器负责规则翻译、设备核验、锁、回读和回退。其他平台需实现并验证自己的适配器。与既有手动选择、服务健康流程的关系见[服务分流指南](SERVICE_ROUTING.md)。
+
+## OpenWrt 设备导出检查
+在已有管理权限的 OpenWrt 终端执行 `ubus call system board`。把原始 JSON 保存在本机私有文件中。在本项目根目录用 `python3 adapters/openwrt/board.py < board.json` 检查。Windows PowerShell 可用 `Get-Content -Raw .\board.json | python -B adapters/openwrt/board.py`。只输出识别状态、目标平台和版本，检查后删除不再需要的导出。识别成功返回 0，输入不完整或无法确认返回 2。此适配器不参与自动安装，不连接设备，不证明存储、代理或固件兼容性。
+
+状态和基线检查在 Shell 和 PowerShell 下共用 `scripts/lib/service-health-summary.sh`，通过现有只读会话传入，路由器无须额外安装。
 
 ## 分层
 

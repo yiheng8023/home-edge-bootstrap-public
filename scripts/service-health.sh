@@ -30,38 +30,72 @@ case "$state_dir" in *[!A-Za-z0-9_./-]*|*/../*|*/..|*/./*|*/.|*//*) exit 1 ;; es
 [ ! -L "$state_dir" ] || exit 1
 watch=${HOME_EDGE_SERVICE_WATCH_CONFIG:-$state_root/service-watch.json}
 watch_report="$state_dir/watch.json"
+watch_failure="$state_dir/watch.failed"
+watch_exit=0
 watch_hash() {
   [ -f "$watch" ] && [ ! -L "$watch" ] || return 1
   openssl dgst -sha256 "$watch" | awk 'length($NF)==64 {print $NF;ok=1} END{if(!ok)exit 1}'
 }
+record_watch_failure() (
+  [ -n "$1" ] && [ -r "$secure_helper" ] && [ ! -L "$secure_helper" ] || exit 1
+  . "$secure_helper"
+  mkdir -p "$state_dir" && chmod 700 "$state_dir" || exit 1
+  [ ! -L "$watch_failure" ] && [ ! -d "$watch_failure" ] || exit 1
+  marker=$(home_edge_secure_temp "$state_dir/failed.XXXXXX") || exit 1
+  printf '%s\n' "$1" >"$marker" && mv "$marker" "$watch_failure" || { rm -f "$marker"; exit 1; }
+)
+watch_failed() {
+  [ -f "$watch_failure" ] && [ ! -L "$watch_failure" ] && grep -Fqx "$1" "$watch_failure"
+}
+read_watch_report() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c <"$1")" -le 65536 ] && [ -n "$JQ_BIN" ] || return 1
+  "$JQ_BIN" -sce --arg hash "$2" --argjson now "$(date +%s)" --argjson age "$3" '
+    select(length==1) | .[0] |
+    select(.schema_version==1 and .config_sha256==$hash and .mode=="observe" and
+      .egress_bound==false and .account_verified==false and (.observed_at|type)=="number" and
+      .observed_at<=$now and $now-.observed_at<=$age and (.services|type=="array" and length>0 and length<=8)) |
+    {schema_version,observed_at,mode,route_binding,egress_bound,account_verified,services}' "$1"
+}
 watch_status() {
   if [ ! -e "$watch" ]; then echo not_configured; return; fi
-  digest=$(watch_hash) || { echo needs_attention; return; }
+  digest=$(watch_hash) || { echo check_failed; return; }
+  if watch_failed "$digest"; then echo check_failed; return; fi
   if [ ! -f "$watch_report" ] || [ -L "$watch_report" ]; then echo not_observed; return; fi
-  "$JQ_BIN" -er --arg hash "$digest" --argjson now "$(date +%s)" '
-    if .config_sha256!=$hash or .mode!="observe" or .egress_bound!=false or .account_verified!=false or
-      (.observed_at|type)!="number" or .observed_at>$now or $now-.observed_at>1800 then "stale"
-    elif any(.services[]; .needs_attention==true) then "needs_attention"
+  cached=$(read_watch_report "$watch_report" "$digest" 1800 2>/dev/null) || {
+    if [ -n "$JQ_BIN" ] && [ "$(wc -c <"$watch_report")" -le 65536 ] &&
+       "$JQ_BIN" -se 'length==1 and (.[0]|type=="object")' "$watch_report" >/dev/null 2>&1; then
+      echo stale
+    else echo check_failed; fi
+    return
+  }
+  if [ "$action" != --status-env ]; then printf '%s\n' "$cached"; return; fi
+  printf '%s\n' "$cached" | "$JQ_BIN" -er '
+    if any(.services[]; .needs_attention==true) then "needs_attention"
     elif (.services|length)>0 and all(.services[]; .probe_state=="frontend_available" and
       all(.dependencies[]; .state=="http_response")) then "frontend_available"
-    else "unknown" end' "$watch_report" 2>/dev/null || echo unknown
+    else "unknown" end' 2>/dev/null || echo unknown
 }
 if [ "$action" = --scheduled ] && [ -f "$watch" ]; then
   # A missing/invalid watch must not disable an independent repair registration.
-  sh "$0" --watch-due || echo 'service_watch_state=check_failed' >&2
-  [ -f "$config" ] || exit 0
+  attempted=$(watch_hash) || attempted=
+  if ! sh "$0" --watch-due; then
+    watch_exit=1
+    record_watch_failure "$attempted" || true
+    echo 'service_watch_state=check_failed' >&2
+  fi
+  [ -f "$config" ] || exit "$watch_exit"
 fi
 if [ "$action" = --watch-status ] || { [ "$action" = --status ] && [ ! -f "$config" ] && [ -f "$watch" ]; }; then
   observed=$(watch_status)
   case "$observed" in
-    not_configured|not_observed|stale) echo "service_watch_state=$observed" ;;
-    *) [ -f "$watch_report" ] && [ ! -L "$watch_report" ] || exit 1
-       "$JQ_BIN" '{schema_version,observed_at,mode,route_binding,egress_bound,account_verified,services}' "$watch_report" ;;
+    not_configured|not_observed|stale|check_failed) echo "service_watch_state=$observed" ;;
+    *) printf '%s\n' "$observed" ;;
   esac
   exit 0
 fi
 if [ "$action" = --status-env ]; then
   summary=not_observed
+  scope=frontend_only
   if [ ! -f "$config" ]; then summary=not_configured
   elif [ -f "$report" ] && [ ! -L "$report" ] && [ -n "$JQ_BIN" ]; then
     summary=$("$JQ_BIN" -r --argjson now "$(date +%s)" '
@@ -71,7 +105,18 @@ if [ "$action" = --status-env ]; then
       else "unknown" end' "$report" 2>/dev/null) || summary=unknown
   fi
   if [ -f "$watch" ]; then
+    # Scope describes configured checks, even before a report is available.
+    registered=false
+    if [ -f "$config" ]; then registered=true; fi
+    if [ -n "$JQ_BIN" ] && [ ! -L "$watch" ] && [ "$(wc -c <"$watch")" -le 32768 ]; then
+      scope=$("$JQ_BIN" -ser --argjson registered "$registered" '
+        select(length==1) | .[0].services | select(type=="array" and length>0 and length<=8) |
+        if any(.[]; (.host // "")!="" or ((.dependencies // [])|length)>0) then
+          if $registered or any(.[]; (.host // "")=="") then "mixed" else "transport_only" end
+        else "frontend_only" end' "$watch" 2>/dev/null) || scope=frontend_only
+    fi
     observed=$(watch_status)
+    [ "$observed" != check_failed ] || observed=needs_attention
     case "$summary:$observed" in
       needs_attention:*|*:needs_attention) summary=needs_attention ;;
       not_configured:*|frontend_available:*) summary=$observed ;;
@@ -79,7 +124,7 @@ if [ "$action" = --status-env ]; then
     esac
   fi
   case "$summary" in not_configured|not_observed|frontend_available|needs_attention|unknown|stale) ;; *) summary=unknown ;; esac
-  printf 'service_health_state=%s\nservice_health_scope=frontend_only\n' "$summary"
+  printf 'service_health_state=%s\nservice_health_scope=%s\n' "$summary" "$scope"
   exit 0
 fi
 if [ "$action" = --status ]; then
@@ -95,9 +140,7 @@ case "$action" in
     [ -f "$watch" ] && [ ! -L "$watch" ] || { echo 'service_watch_state=not_configured'; exit 1; }
     if [ "$action" = --watch-due ] && [ -f "$watch_report" ] && [ ! -L "$watch_report" ]; then
       digest=$(watch_hash) || exit 1
-      if "$JQ_BIN" -e --arg hash "$digest" --argjson now "$(date +%s)" '
-        .config_sha256==$hash and (.observed_at|type)=="number" and
-        .observed_at<=$now and $now-.observed_at<600' "$watch_report" >/dev/null 2>&1; then
+      if ! watch_failed "$digest" && read_watch_report "$watch_report" "$digest" 599 >/dev/null 2>&1; then
         echo 'service_watch_state=not_due'; exit 0
       fi
     fi ;;
@@ -141,11 +184,11 @@ case "$action" in
     wait "$bridge_pid" || exit 1
     bridge_pid=
     digest=$(watch_hash) || exit 1
-    "$JQ_BIN" -e --arg hash "$digest" '.config_sha256==$hash and .mode=="observe" and
-      .egress_bound==false and .account_verified==false' "$stage/watch.json" >/dev/null || exit 1
+    result=$(read_watch_report "$stage/watch.json" "$digest" 1800) || exit 1
     [ ! -L "$watch_report" ] && [ ! -d "$watch_report" ] || exit 1
     mv "$stage/watch.json" "$watch_report"
-    if [ "$action" = --watch ]; then sh "$0" --watch-status; fi
+    if watch_failed "$digest"; then rm -f "$watch_failure"; fi
+    if [ "$action" = --watch ]; then printf '%s\n' "$result"; fi
     exit 0 ;;
 esac
 "$bridge" service-health-validate "$config" "$stage/validated.json" || {
@@ -156,15 +199,15 @@ mode=$("$JQ_BIN" -r '.mode // "observe"' "$validated")
 case "$mode" in observe|auto) ;; *) echo 'service_health_state=invalid_mode'; exit 1 ;; esac
 [ "$action" != --check ] || mode=observe
 if [ "$action" = --scheduled ]; then
-  [ "$mode" = auto ] || { echo 'service_health_state=observe_not_scheduled'; exit 0; }
+  [ "$mode" = auto ] || { echo 'service_health_state=observe_not_scheduled'; exit "$watch_exit"; }
   interval=${SERVICE_HEALTH_INTERVAL_SEC:-600}
   case "$interval" in ''|*[!0-9]*) interval=600 ;; esac
   [ "$interval" -ge 180 ] && [ "$interval" -le 86400 ] || interval=600
   now=$(date +%s)
   last=$(cat "$state_dir/last-run" 2>/dev/null || echo 0)
-  case "$last:$now" in *[!0-9:]*|:*|*:) echo 'service_health_state=clock_unknown'; exit 0 ;; esac
-  if [ "$now" -lt "$last" ]; then echo 'service_health_state=clock_rollback'; exit 0; fi
-  [ "$((now - last))" -ge "$interval" ] || { echo 'service_health_state=not_due'; exit 0; }
+  case "$last:$now" in *[!0-9:]*|:*|*:) echo 'service_health_state=clock_unknown'; exit "$watch_exit" ;; esac
+  if [ "$now" -lt "$last" ]; then echo 'service_health_state=clock_rollback'; exit "$watch_exit"; fi
+  [ "$((now - last))" -ge "$interval" ] || { echo 'service_health_state=not_due'; exit "$watch_exit"; }
 fi
 if [ "$mode" = auto ]; then
   case "$lock" in /tmp/?*) ;; *) exit 1 ;; esac
@@ -173,7 +216,7 @@ if [ "$mode" = auto ]; then
   if ! mkdir "$lock" 2>/dev/null; then
     echo 'service_health_state=writer_busy'
     echo 'next_step=inspect lock owner; stop writers and verify ownership before recovering a stale service-health lock'
-    exit 0
+    exit "$watch_exit"
   fi
   owned_lock=1
   printf '%s\n' "$lock_token" >"$lock/service-health.owner"
@@ -221,3 +264,4 @@ if [ "$action" = --scheduled ]; then
   mv "$stage/last-run" "$state_dir/last-run"
 fi
 "$JQ_BIN" '{schema_version,observed_at,mode,verification_scope,services}' "$report"
+exit "$watch_exit"

@@ -577,10 +577,12 @@ fi
 self_heal="$self_heal_dst"
 HEAL_DRY_RUN="\${HEAL_CRON_DRY_RUN:-1}" sh "\$self_heal"
 self_heal_status=\$?
+service_status=0
 if [ -x "$service_health_dst" ]; then
-  sh "$service_health_dst" --scheduled || true
+  sh "$service_health_dst" --scheduled || service_status=\$?
 fi
-exit "\$self_heal_status"
+[ "\$self_heal_status" -eq 0 ] || exit "\$self_heal_status"
+exit "\$service_status"
 EOF
   chmod 755 "$wrapper_dst"
 else

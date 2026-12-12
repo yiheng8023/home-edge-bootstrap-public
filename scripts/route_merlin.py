@@ -67,6 +67,24 @@ def validate_block(block):
         seen.add(keys[0])
 
 
+def watch_rows(rows):
+    result = []
+    for row in rows[:8] if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get('dependencies'), list):
+            continue
+        fields = [row.get('name'), row.get('probe_state'), row.get('probe_reason'), *row['dependencies'][:3]]
+        if all(isinstance(x, str) and re.fullmatch('[a-z][a-z0-9_-]{0,47}', x) for x in fields):
+            result.append(fields)
+    return result
+
+
+def watch(target):
+    payload = json.loads(remote(target, {'action': 'watch'}))
+    rows = watch_rows(payload)
+    check(rows and len(rows) == len(payload), 'watch_unverified')
+    return rows
+
+
 def normalize(data):
     check(re.fullmatch('[0-9a-f]{64}', data['snapshot_hash']), 'missing snapshot')
     validate_block(data['managed'])
@@ -78,39 +96,40 @@ def normalize(data):
         if not kind:
             kind = 'other' if node.get('all') or node['type'] in (
                 'Compatible', 'Reject', 'Direct', 'Pass', 'RejectDrop', 'PassRule', 'LoadBalance') else 'leaf'
-        graph[name] = dict(kind=kind, alive=node.get('alive') is True, now=node.get('now'),
+        eligible = (kind in ('leaf', 'pool', 'select') and label(name) and
+                    name not in ('GLOBAL', 'DIRECT', 'REJECT', 'PASS') and not name.startswith('Edge-'))
+        graph[name] = dict(kind=kind, eligible=eligible, alive=node.get('alive') is True, now=node.get('now'),
                            members=node.get('all') or [], delay=node.get('delay', 0))
-    facts = dict(graph=graph, services={}, watch=[])
-    for row in (data.get('watch') or [])[:8]:
-        if not isinstance(row, dict) or not isinstance(row.get('dependencies'), list):
-            continue
-        fields = [row.get('name'), row.get('probe_state'), row.get('probe_reason'), *row['dependencies'][:3]]
-        if all(isinstance(x, str) and re.fullmatch('[a-z][a-z0-9_-]{0,47}', x) for x in fields):
-            facts['watch'].append(fields)
+    failed = data.get('watch_failed') is True
+    facts = dict(graph=graph, services={}, watch_failed=failed,
+                 watch=[] if failed else watch_rows(data.get('watch')))
+    stored = []
+    for raw in data['overlay']:
+        fields = raw.split(',', 2)
+        if len(fields) == 3 and fields[0].upper() in ('DOMAIN', 'DOMAIN-SUFFIX'):
+            kind = 'Domain' if fields[0].upper() == 'DOMAIN' else 'DomainSuffix'
+            stored.append((kind, fields[1].strip().lower(), fields[2].strip()))
     for key, hosts in DOMAINS.items():
-        targets = [first_target(data['rules'], h) for h in hosts + EXAMPLES.get(key, [])]
-        persistent = {}
-        for raw in data['overlay']:
-            fields = raw.split(',')
-            if len(fields) == 3 and fields[1] in hosts:
-                persistent.setdefault(fields[1], fields[2].strip())
+        checked = hosts + EXAMPLES.get(key, [])
+        targets = [first_target(data['rules'], h) for h in checked]
+        persistent = [first_target(stored, h) for h in checked]
         route = targets[0]
         if None in targets or any(t not in graph or not label(t) for t in targets):
             state = 'unresolved'
             route = None
-        elif any(t != targets[hosts.index(d)] for d, t in persistent.items()):
+        elif any(saved is not None and saved != live for saved, live in zip(persistent, targets)):
             state = 'drift'
         elif any(t.startswith('Edge-') for t in targets):
             state = 'managed_elsewhere'
         elif len(set(targets)) > 1:
             state = 'split'
-        elif len(persistent) < len(hosts):
+        elif None in persistent:
             state = 'runtime_only'
         else:
             state = 'aligned'
         # A service can legitimately use different selectors for its UI and API.
         # Keep the first-match detail so the UI never presents one as the whole route.
-        endpoints = {h: t for h, t in zip(hosts + EXAMPLES.get(key, []), targets)
+        endpoints = {h: t for h, t in zip(checked, targets)
                      if t in graph and label(t)}
         facts['services'][key] = dict(route=route, state=state, endpoints=endpoints)
     return facts

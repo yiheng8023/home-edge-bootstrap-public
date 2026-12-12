@@ -49,7 +49,8 @@ class Review(unittest.TestCase):
         self.prefs = {'version': 1, 'services': {'openai': ['SG', 'JP'], 'anthropic': 'recommend', 'gemini': 'keep'}}
 
     def decision(self, key='openai', days=0):
-        return policy.plan(self.catalog, self.prefs, adapter.normalize(self.data), TODAY + dt.timedelta(days=days))[key]
+        return policy.plan(self.catalog, self.prefs, adapter.normalize(self.data), TODAY + dt.timedelta(days=days),
+                           sources=regions.SOURCES)[key]
 
     def test_watch_has_no_routing_authority(self):
         before = self.decision()
@@ -59,6 +60,24 @@ class Review(unittest.TestCase):
         facts = adapter.normalize(self.data)
         self.assertEqual(facts['watch'], [['openai', 'region_denied', 'explicit_region_rejection', 'endpoint_responded']])
         self.assertEqual(before, self.decision())
+
+    def test_watch_menu_displays_the_same_run_without_controller_or_preferences(self):
+        answers = mock.Mock(side_effect=['8', '0'])
+        report = [dict(name='gemini', probe_state='unknown', probe_reason='authentication_required',
+                       dependencies=['endpoint_responded'])]
+        out = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['service-routes.py', '--menu', '--router', 'demo@router']), \
+                mock.patch.object(adapter, 'remote', return_value=json.dumps(report).encode()) as ssh, \
+                mock.patch.dict(CLI['main'].__globals__, prompt=answers,
+                                settings=mock.Mock(side_effect=AssertionError('unexpected policy read'))), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(CLI['main'](), 0)
+        ssh.assert_called_once_with('demo@router', {'action': 'watch'})
+        self.assertIn('Sign-in required / HTTP response received', out.getvalue())
+        self.assertEqual(CLI['observation_text']('unknown', 'proxy_authentication_required', False),
+                         'Proxy authentication required')
+        self.assertEqual(CLI['observation_text']('transport_failed', 'proxy_gateway_error', True),
+                         '代理上游连接错误')
 
     def test_new_subscription_and_new_hardware(self):
         self.assertEqual(self.decision()['target'], 'Pool')
@@ -95,8 +114,36 @@ class Review(unittest.TestCase):
         self.catalog = regions.refresh(self.catalog, 'openai', TODAY, lambda _: {'SG'})
         self.assertEqual(self.decision()['target'], 'Pool')
 
+    def test_policy_accepts_another_service_only_from_its_host(self):
+        source = 'https://example.org/regions'
+        item = dict(self.catalog['services']['openai'], source=source)
+        catalog = dict(self.catalog, services={'other': item})
+        prefs = {'version': 1, 'services': {'other': ['SG']}}
+        facts = {'services': {'other': dict(state='runtime_only', route='native')},
+                 'graph': {'Edge-SG': dict(kind='leaf', alive=True, eligible=True),
+                           'SG locked': dict(kind='leaf', alive=True, eligible=False, delay=1),
+                           'SG unknown': dict(kind='leaf', alive=True, delay=1)}}
+        decision = policy.plan(catalog, prefs, facts, TODAY, sources={'other': source})
+        self.assertEqual(decision['other']['target'], 'Edge-SG')
+        with self.assertRaises(ValueError):
+            policy.plan(catalog, prefs, facts, TODAY, sources=regions.SOURCES)
+        with self.assertRaises(ValueError):
+            policy.validate(catalog, prefs, sources={'other': source + '/changed'})
+
+    def test_protected_children_cannot_offer_indirect_control(self):
+        self.data['nodes']['Edge-gemini'] = self.data['nodes'].pop('Pool')
+        self.data['nodes']['SG pool'] = dict(type='URLTest', alive=True, now='Edge-gemini', all=['Edge-gemini'])
+        self.assertEqual(self.decision()['target'], 'SG [AI]')
+
+    def test_usage_data_is_not_a_region(self):
+        aliases = self.catalog['aliases']
+        for name in ('Traffic 200GB', 'Quota 5.5 GB', '剩余流量 10 GB'):
+            self.assertIsNone(policy.region(name, aliases))
+        self.assertEqual(policy.region('Singapore · 50 GB', aliases), 'SG')
+        self.assertEqual(policy.region('GB 01 · 100 GB', aliases), 'GB')
+
     def test_invalid_data_and_page(self):
-        policy.validate(CATALOG, self.prefs)
+        policy.validate(CATALOG, self.prefs, sources=regions.SOURCES)
         for value in (['ZZ'], [], ['SG', 'SG'], 'auto'):
             self.prefs['services']['openai'] = value
             with self.assertRaises(ValueError):
@@ -106,9 +153,45 @@ class Review(unittest.TestCase):
         names = ['Albania', 'Mexico', 'Zambia'] + list(regions.NAMES.values()) + [str(i) for i in range(130)] + ['Zimbabwe']
         html = ''.join('<li>' + n + '</li>' for n in names)
         self.assertEqual(regions.extract(html), set(regions.NAMES))
+        for template in ('<tr><td>{}</td></tr>', '<li><p>{}</p></li>', '<p>{}</p>'):
+            page = ''.join(template.format(n) for n in names)
+            page = page.replace('Singapore', '<strong>Sing</strong>apore')
+            self.assertEqual(regions.extract(page), set(regions.NAMES))
+        self.assertEqual(regions.extract('<p>' + '<br/>'.join(names) + '</p>'), set(regions.NAMES))
+        self.assertEqual(regions.extract('<table><tr><td><ul>' + html + '</ul></td></tr></table>'),
+                         set(regions.NAMES))
+        with self.assertRaises(ValueError):
+            regions.extract(html.replace('Singapore', 'Singapore (special conditions)'))
         for invalid in ('<p>Sign in</p>', html * 2, html.replace('Zambia', ''), html[:100]):
             with self.assertRaises(ValueError):
                 regions.extract(invalid)
+
+    def test_client_receipt_is_local_and_never_controls_a_route(self):
+        out = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['service-routes.py', '--menu']), \
+                mock.patch.object(adapter, 'remote', side_effect=AssertionError('unexpected SSH')), \
+                mock.patch.dict(CLI['main'].__globals__, prompt=mock.Mock(side_effect=['C','1','y','n','','0']),
+                                settings=mock.Mock(side_effect=AssertionError('unexpected settings read')),
+                                save=mock.Mock(side_effect=AssertionError('unexpected disk write'))), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(CLI['main'](), 1)
+        self.assertIn('client_report=manual path=gateway', out.getvalue())
+        self.assertIn('openai=pass anthropic=fail gemini=skipped', out.getvalue())
+
+    def test_board_evidence_only(self):
+        probe = ROOT / 'adapters/openwrt/board.py'
+        release = dict(distribution='OpenWrt', version='24.10.1', target='mediatek/filogic')
+        board = dict(model='Example', board_name='test', hostname='private-marker', release=release)
+        for data, code in ((board, 0), (dict(board, release={}), 2), ({}, 2),
+                           (dict(board, release=dict(release, distribution='Other')), 2)):
+            proc = subprocess.run([sys.executable, '-B', str(probe)], input=json.dumps(data),
+                                  capture_output=True, text=True, timeout=10)
+            self.assertEqual(proc.returncode, code, proc.stderr)
+            self.assertIn('apply_supported=false', proc.stdout)
+            self.assertNotIn('private-marker', proc.stdout + proc.stderr)
+            if not code:
+                self.assertIn('target=mediatek/filogic', proc.stdout)
+        self.assertFalse((probe.parent / 'bootstrap.sh').exists())
 
     def test_rules_and_ownership(self):
         self.data['rules'].insert(0, ['RuleSet', 'provider', 'Pool'])
@@ -127,6 +210,17 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             adapter.validate_block(new[:-1])
         self.assertNotIn('DOMAIN,accounts.google.com', adapter.profile('gemini'))
+
+    def test_boot_rules_respect_endpoint_priority(self):
+        for key, host in [('openai', 'api.openai.com'), ('anthropic', 'api.anthropic.com')]:
+            base = [pattern + ',Manual' for pattern in adapter.profile(key)]
+            override = 'DOMAIN,' + host + ',Pool'
+            self.data['overlay'] = [override] + base
+            self.assertEqual(self.decision(key)['reason'], 'drift')
+            self.data['overlay'] = base + [override]
+            self.assertEqual(self.decision(key)['state'], 'aligned')
+            self.data['overlay'] = [p.replace('DOMAIN-SUFFIX,', 'DOMAIN,') for p in base]
+            self.assertEqual(self.decision(key)['state'], 'runtime_only')
 
     def test_keep_reports_boot_drift_and_split_endpoints(self):
         host = 'geminiweb-pa.clients6.google.com'
@@ -175,6 +269,12 @@ class Review(unittest.TestCase):
             self.assertIn(b'SERVICE_ROUTING.md', proc.stdout)
             self.assertIn(b'language=zh-CN', proc.stdout)
             self.assertNotIn(b'Interrupted', proc.stdout)
+            # An invalid target fails locally, without starting SSH. Navigating
+            # back through help or re-entering A must keep the failed status.
+            proc = subprocess.run(command, input=b'A\n8\nbad target\nH\n0\nA\n0\n0\n',
+                                  capture_output=True, timeout=30, cwd=ROOT.parent)
+            self.assertIn(b'invalid router', proc.stderr + proc.stdout)
+            self.assertEqual(proc.returncode, 1, proc.stdout[-400:])
 
     @unittest.skipUnless(shutil.which('jq'), 'jq required for merge fixtures')
     def test_missing_rule_and_empty_pool(self):
@@ -251,7 +351,8 @@ class Transactions(unittest.TestCase):
                 proc = subprocess.run(['sh', '-s'], input=body, capture_output=True, text=True, timeout=30,
                                       env=dict(os.environ, PATH=d + ':' + os.environ['PATH'], FIXTURE_ROOT=d))
                 self.assertNotIn('fixture-only', proc.stdout + proc.stderr)
-                self.assertFalse(list((root / 'tmp').glob('home-edge-*')))
+                self.assertFalse([p for p in (root / 'tmp').glob('home-edge-*')
+                                  if p.name != 'home-edge-service-health'])
                 if error:
                     self.assertNotEqual(proc.returncode, 0)
                     self.assertIn(error, proc.stderr)
@@ -268,6 +369,50 @@ class Transactions(unittest.TestCase):
                 return dict(action='apply', snapshot_hash=data['snapshot_hash'], rules=adapter.changes(data, edit),
                             allow=[p for k in adapter.DOMAINS for p in adapter.profile(k)])
 
+            # Observation must work even when there is no controller or deployed
+            # rule set. An observer can only return the bounded public fields.
+            observer = script.parent / 'home-edge-service-health.sh'
+            watch = state / 'service-watch.json'
+            watch.write_text('{}')
+            live.unlink()
+            (state / 'CONTROLLER_SECRET.local').unlink()
+            def install_observer(age):
+                import time
+                result = dict(schema_version=1, observed_at=int(time.time()) - age, mode='observe',
+                              account_verified=False, egress_bound=False,
+                              services=[dict(name='gemini', probe_state='unknown', probe_reason='authentication_required',
+                                             dependencies=[dict(reason='endpoint_responded', host='private.invalid')])])
+                observer.write_text("#!/bin/sh\n[ \"$1\" = --watch ] || exit 1\necho '" + json.dumps(result) + "'\n")
+                return result
+            install_observer(0)
+            observed = json.loads(execute(dict(action='watch')))
+            self.assertEqual(observed, [dict(name='gemini', probe_state='unknown', probe_reason='authentication_required',
+                                             dependencies=['endpoint_responded'])])
+            install_observer(1805)
+            execute(dict(action='watch'), 'watch_unverified')
+            watch.unlink()
+            execute(dict(action='watch'), 'watch_not_configured')
+            live.write_text(initial)
+            (state / 'CONTROLLER_SECRET.local').write_text('fixture-only')
+            import hashlib
+            cached = root / 'tmp/home-edge-service-health'
+            cached.mkdir()
+            watch.write_text('{}')
+            digest = hashlib.sha256(watch.read_bytes()).hexdigest()
+            (cached / 'watch.json').write_text(json.dumps(dict(install_observer(0), config_sha256=digest)))
+            (cached / 'watch.failed').write_text('0' * 64 + '\n')
+            self.assertEqual(inspect()['watch'], observed)
+            (cached / 'watch.failed').write_text(digest + '\n')
+            failed = inspect()
+            self.assertTrue(failed['watch_failed'])
+            self.assertEqual(failed['watch'], [])
+            watch.unlink()
+            overlay.write_text('  - "DOMAIN,api.openai.com,Pool" # owner\n'
+                               "  - 'DOMAIN-SUFFIX,anthropic.com,Manual'\n"
+                               '  - DOMAIN,other.example.org,Other\n')
+            self.assertEqual(inspect()['overlay'], ['DOMAIN,api.openai.com,Pool',
+                                                    'DOMAIN-SUFFIX,anthropic.com,Manual'])
+            overlay.write_text('# unrelated\n')
             one = proposal(inspect(), {'anthropic': 'Pool'})
             (root / 'fail').touch()
             execute(one, 'route_error=restored')

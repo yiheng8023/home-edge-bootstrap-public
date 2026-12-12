@@ -3,11 +3,6 @@ import datetime as dt
 import re
 import unicodedata
 
-SOURCES = {
-    'openai': 'https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories',
-    'anthropic': 'https://www.anthropic.com/legal/supported-regions',
-    'gemini': 'https://support.google.com/gemini/answer/13575153?hl=en',
-}
 MAX_AGE = 90
 
 
@@ -21,7 +16,7 @@ def label(value):
             and not any(unicodedata.category(c).startswith('C') or c in ',#\\":{}\'' for c in value))
 
 
-def validate(catalog, prefs):
+def validate(catalog, prefs, *, sources):
     check(catalog.keys() == {'version', 'aliases', 'services'} and catalog['version'] == 1)
     aliases = catalog['aliases']
     check(0 < len(aliases) <= 250)
@@ -31,44 +26,55 @@ def validate(catalog, prefs):
         check(all(label(n) for n in names))
         for word in [code] + names:
             check(owners.setdefault(word.casefold(), code) == code, 'ambiguous region alias')
-    check(catalog['services'].keys() == SOURCES.keys())
+    check(sources and catalog['services'].keys() == sources.keys())
     for service, data in catalog['services'].items():
-        check(data.keys() == {'listed', 'unlisted', 'reviewed', 'source'} and data['source'] == SOURCES[service])
+        check(data.keys() == {'listed', 'unlisted', 'reviewed', 'source'} and data['source'] == sources[service])
         check(dt.date.fromisoformat(data['reviewed']).isoformat() == data['reviewed'])
         check(isinstance(data['listed'], list) and isinstance(data['unlisted'], list))
         codes = data['listed'] + data['unlisted']
         check(isinstance(codes, list) and len(codes) == len(set(codes)) and set(codes) <= aliases.keys())
     check(prefs.keys() == {'version', 'services'} and prefs['version'] == 1)
-    check(prefs['services'].keys() <= SOURCES.keys())
+    check(prefs['services'].keys() <= sources.keys())
     for value in prefs['services'].values():
         check(value in ('keep', 'recommend') or
               (isinstance(value, list) and 0 < len(value) == len(set(value)) and set(value) <= aliases.keys()),
               'invalid service preference')
 
 
-def region(name, aliases):
+def region_patterns(aliases):
     # Longest match first prevents 印度尼西亚 from also matching 印度.
     flags = {''.join(chr(127397 + ord(c)) for c in code): code for code in aliases}
     words = {w.casefold(): code for code, labels in aliases.items() for w in [code] + labels}
     words.update(flags)
-    text = name.casefold()
-    hits = set()
     for word in sorted(words, key=len, reverse=True):
-        if word not in text:
-            continue
         pattern = re.escape(word)
         if word.isascii():
             pattern = r'(?<![a-z])' + pattern + r'(?![a-z])'
-        text, n = re.subn(pattern, ' ', text)
+        yield word, re.compile(pattern), words[word]
+
+
+def match_region(name, patterns):
+    # A subscription's quota (e.g. "100 GB") is not a country code.
+    text = re.sub(r'\d+(?:[.,]\d+)?\s*[kmgt]i?b(?:ps)?(?![a-z])', ' ', name.casefold())
+    hits = set()
+    for word, pattern, code in patterns:
+        if word not in text:
+            continue
+        text, n = pattern.subn(' ', text)
         if n:
-            hits.add(words[word])
+            hits.add(code)
     return next(iter(hits)) if len(hits) == 1 else ('mixed' if hits else None)
+
+
+def region(name, aliases):
+    return match_region(name, region_patterns(aliases))
 
 
 def inventory(graph, aliases):
     """Never infer a group's future exit from its current fastest child alone."""
     check(0 < len(graph) <= 10000, 'route inventory unavailable')
-    hints = {name: region(name, aliases) for name in graph}
+    patterns = tuple(region_patterns(aliases))
+    hints = {name: match_region(name, patterns) for name in graph}
     memo = {}
 
     def visit(name, seen):
@@ -77,6 +83,9 @@ def inventory(graph, aliases):
         if name in memo:
             return memo[name]
         node = graph[name]
+        # An adapter must opt in every member, including nested selectors.
+        if node.get('eligible') is not True:
+            return None
         kind = node['kind']
         hint = hints[name]
         if kind == 'leaf':
@@ -96,20 +105,19 @@ def inventory(graph, aliases):
             seen.add(name)
             n = graph[name]
             if n['kind'] == 'leaf':
-                return visit(name, set())
+                return hints[name] if n['alive'] is True and hints[name] != 'mixed' else None
             if n['kind'] not in ('pool', 'select') or n['now'] not in n['members']:
                 break
             name = n['now']
         return None
 
     # Only ordinary, existing, single-region groups or leaves can be targets.
-    choices = {n: visit(n, set()) for n in graph if label(n) and
-               n not in ('GLOBAL', 'DIRECT', 'REJECT', 'PASS') and not n.startswith('Edge-')}
+    choices = {n: visit(n, set()) for n in graph if label(n)}
     return {n: c for n, c in choices.items() if c}, current
 
 
-def plan(catalog, prefs, facts, today):
-    validate(catalog, prefs)
+def plan(catalog, prefs, facts, today, *, sources):
+    validate(catalog, prefs, sources=sources)
     graph = facts['graph']
     choices, current = inventory(graph, catalog['aliases'])
     decisions = {}

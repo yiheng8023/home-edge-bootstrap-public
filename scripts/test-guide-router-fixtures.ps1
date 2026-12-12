@@ -9,7 +9,8 @@ function Invoke-Case {
     [string]$Name,
     [string]$AuditFixture,
     [string]$ExpectedCode,
-    [string]$ExpectedServiceState = "not_configured"
+    [string]$ExpectedServiceState = "not_configured",
+    [string]$ExpectedServiceScope = "frontend_only"
   )
 
   $CaseRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("home-edge-guide-router-fixture-$PID-$Name")
@@ -31,7 +32,7 @@ function Invoke-Case {
   if (-not $Summary.next_action_command) {
     throw "$Name expected next_action_command"
   }
-  if ($Summary.service_health_state -ne $ExpectedServiceState -or $Summary.service_health_scope -ne "frontend_only") { throw "$Name lost the safe independent service status" }
+  if ($Summary.service_health_state -ne $ExpectedServiceState -or $Summary.service_health_scope -cne $ExpectedServiceScope) { throw "$Name expected $ExpectedServiceState with scope $ExpectedServiceScope" }
 }
 
 Invoke-Case missing_prereqs @"
@@ -160,6 +161,13 @@ monitor_count=1
 "@ monitor_live_managed
 
 foreach ($ServiceState in @("not_configured", "not_observed", "frontend_available", "needs_attention", "unknown", "stale", "private-marker")) {
+  $Scope = switch ($ServiceState) {
+    "frontend_available" { "frontend_only" }
+    "needs_attention" { "transport_only" }
+    "unknown" { "mixed" }
+    default { "private-marker" }
+  }
+  $ExpectedScope = if ($Scope -eq "private-marker") { "frontend_only" } else { $Scope }
   $Fixture = @"
 device_state=ssh_reachable
 admin_state=jffs_scripts_ready
@@ -169,11 +177,11 @@ self_heal_registration_state=ready
 self_heal_boot_hook_state=ready
 automation_state=live_managed
 service_health_state=$ServiceState
-service_health_scope=private-marker
+service_health_scope=$Scope
 "@
   $Expected = $ServiceState
   if ($Expected -eq "private-marker") { $Expected = "unknown" }
-  Invoke-Case "service-$Expected" $Fixture monitor_live_managed $Expected
+  Invoke-Case "service-$Expected" $Fixture monitor_live_managed $Expected $ExpectedScope
 }
 $TextRoot = Join-Path ([IO.Path]::GetTempPath()) "home-edge-guide-service-text-$PID"
 $env:GUIDE_ROUTER_FIXTURE_AUDIT_OUTPUT = $Fixture

@@ -136,6 +136,7 @@ gzip -dc "$stage/yamlbridge.gz" >"$stage/yamlbridge"
 chmod 700 "$stage/yamlbridge"
 "$stage/yamlbridge" --help >"$stage/help" || fail native_execution_failed
 grep -q 'service-health REQUEST' "$stage/help" || fail missing_service_health_capability
+grep -qx 'yamlbridge service-watch REQUEST NEW_REPORT' "$stage/help" || fail missing_service_watch_capability
 for f in /jffs/scripts/home-edge-configure-service-health.sh /jffs/scripts/home-edge-service-health.sh /jffs/scripts/home-edge-service-health-preflight.sh; do safe_path "$f" && [ -f "$f" ] || fail deploy_project_helpers_first; done
 main_before=$(identity) || fail main_core_identity_unknown
 case "$tools_only" in 0|1) ;; *) fail invalid_tools_only ;; esac

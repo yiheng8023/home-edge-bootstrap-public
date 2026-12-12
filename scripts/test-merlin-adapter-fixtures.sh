@@ -358,6 +358,22 @@ grep -Fq '/jffs/home-edge-bootstrap-state/CONTROLLER_SECRET.local' "$cron_wrappe
   fail "self-heal cron wrapper does not discover the stable controller secret file"
 grep -Fq 'CLASH_SECRET_FILE=' "$cron_wrapper" ||
   fail "self-heal cron wrapper does not pass controller authentication by file"
+# Exercise the installed wrapper with disposable helpers, not a real gateway.
+scheduled="$tmp/scheduled"
+mkdir -p "$scheduled/jffs/scripts" "$scheduled/jffs/home-edge-bootstrap-state"
+sed "s|$core/jffs/|$scheduled/jffs/|g" "$cron_wrapper" >"$scheduled/run.sh"
+grep -Fq "$scheduled/jffs/scripts/home-edge-self-heal.sh" "$scheduled/run.sh" || fail "cron path not isolated"
+echo test >"$scheduled/jffs/home-edge-bootstrap-state/SUBSCRIPTION.local"
+echo 'exit 7' >"$scheduled/jffs/scripts/home-edge-service-health.sh"
+chmod +x "$scheduled/jffs/scripts/home-edge-service-health.sh"
+for primary in 0 9; do
+  echo "exit $primary" >"$scheduled/jffs/scripts/home-edge-self-heal.sh"
+  status=0
+  sh "$scheduled/run.sh" || status=$?
+  expected=7
+  [ "$primary" -eq 0 ] || expected=$primary
+  [ "$status" -eq "$expected" ] || fail "cron emitted $status instead of $expected"
+done
 backup=""
 for candidate in "$core/jffs/home-edge-bootstrap-state/backups/runtime"/ShellCrash.*/CrashCore.gz; do
   [ -f "$candidate" ] || continue
