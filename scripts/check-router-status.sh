@@ -35,6 +35,8 @@ mkdir -p "$(dirname "$log_path")" "$(dirname "$known_hosts_file")"
 
 summary_path="$(CDPATH= cd "$(dirname "$0")" && pwd)/lib/service-health-summary.sh"
 service_summary=$(cat "$summary_path") && [ -n "$service_summary" ] || exit 1
+dashboard_path="$(CDPATH= cd "$(dirname "$0")/.." && pwd)/adapters/merlin/dashboard-summary.sh"
+dashboard_summary=$(cat "$dashboard_path") && [ -n "$dashboard_summary" ] || exit 1
 remote_script='probe_api() {
   u="${1%/}"
   [ -n "$u" ] || return 0
@@ -178,7 +180,6 @@ if [ -x "$self_heal_observer" ] && [ ! -L "$self_heal_observer" ]; then
   fi
   echo "controller_state=$controller_state"
   echo "controller_auth_state=$controller_auth_state"
-  echo "dashboard_config_state=$controller_dashboard_config_state"
   echo "controller_observation_state=$controller_observation_state"
 
   route_output=$(HEAL_VERIFY_ONLY=1 HEAL_LOG_OVERRIDE=/dev/null sh "$self_heal_observer" 2>/dev/null)
@@ -206,7 +207,7 @@ if [ -x "$self_heal_observer" ] && [ ! -L "$self_heal_observer" ]; then
 else
   echo "controller_state=unknown"
   echo "controller_auth_state=unknown"
-  echo "dashboard_config_state=unknown"
+  controller_dashboard_config_state=unknown
   echo "controller_observation_state=missing_observer"
   echo "route_evidence_probe_id=unknown"
   echo "route_evidence_identity_state=missing"
@@ -284,15 +285,7 @@ do
   probe_api "$u"
 done
 echo "--- dashboard evidence ---"
-dashboard_config_state=${controller_dashboard_config_state:-unknown}
-for runtime_config in /etc/ShellClash/config.yaml /etc/ShellClash/config.yml /jffs/ShellClash/config.yaml /jffs/ShellCrash/config.yaml /jffs/ShellCrash/config.yml /jffs/ShellCrash/yamls/config.yaml /jffs/ShellCrash/yamls/config.yml /jffs/shellclash/config.yaml /tmp/ShellClash/config.yaml /tmp/shellclash/config.yaml /etc/clash/config.yaml /tmp/clash/config.yaml /jffs/clash/config.yaml; do
-  if [ -r "$runtime_config" ] && grep -Eq '^[[:space:]]*external-ui[[:space:]]*:[[:space:]]*[^#[:space:]]' "$runtime_config"; then
-    dashboard_config_state=configured
-    break
-  fi
-done
-echo "dashboard_config_state=$dashboard_config_state"
-echo "dashboard_reachability_state=unverified"
+'"$dashboard_summary"'
 echo "--- self-heal api cache ---"
 test -r /tmp/self-heal.api && cat /tmp/self-heal.api || true
 echo

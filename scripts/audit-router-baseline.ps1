@@ -26,6 +26,9 @@ $SshArgs = @(
 $SummaryPath = Join-Path $PSScriptRoot 'lib/service-health-summary.sh'
 $ServiceSummary = [IO.File]::ReadAllText($SummaryPath).Replace("`r`n", "`n").TrimEnd()
 if (-not $ServiceSummary) { throw 'Missing service status helper' }
+$DashboardPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'adapters/merlin/dashboard-summary.sh'
+$DashboardSummary = [IO.File]::ReadAllText($DashboardPath).Replace("`r`n", "`n").TrimEnd()
+if (-not $DashboardSummary) { throw 'Missing Merlin dashboard summary' }
 $RemoteCommand = @'
 PATH="/sbin:/bin:/usr/sbin:/usr/bin:/jffs/scripts:/jffs/bin:/opt/bin:/opt/sbin:${PATH:-}"
 export PATH
@@ -247,6 +250,7 @@ if printf "%s\n" "$cron_list" | grep -q "home_edge_selfheal"; then
 fi
 controller_state="unknown"
 controller_auth_state="unknown"
+controller_dashboard_config_state="unknown"
 controller_observation_state="unknown"
 runtime_process_state="unknown"
 runtime_active_config_path="unknown"
@@ -449,15 +453,7 @@ fi
 print_kv "subscription_state" "$subscription_state"
 print_kv "subscription_consumption_state" "$subscription_consumption_state"
 
-dashboard_config_state="${controller_dashboard_config_state:-unknown}"
-for runtime_config in /etc/ShellClash/config.yaml /etc/ShellClash/config.yml /jffs/ShellClash/config.yaml /jffs/ShellCrash/config.yaml /jffs/ShellCrash/config.yml /jffs/ShellCrash/yamls/config.yaml /jffs/ShellCrash/yamls/config.yml /jffs/shellclash/config.yaml /tmp/ShellClash/config.yaml /tmp/shellclash/config.yaml /etc/clash/config.yaml /tmp/clash/config.yaml /jffs/clash/config.yaml; do
-  if [ -r "$runtime_config" ] && grep -Eq '^[[:space:]]*external-ui[[:space:]]*:[[:space:]]*[^#[:space:]]' "$runtime_config"; then
-    dashboard_config_state="configured"
-    break
-  fi
-done
-print_kv "dashboard_config_state" "$dashboard_config_state"
-print_kv "dashboard_reachability_state" "unverified"
+__DASHBOARD_SUMMARY__
 echo
 echo "## Baseline State"
 baseline_state="reviewed"
@@ -501,6 +497,7 @@ else
 fi
 '@
 $RemoteCommand = $RemoteCommand.Replace('__SERVICE_HEALTH_SUMMARY__', $ServiceSummary)
+$RemoteCommand = $RemoteCommand.Replace('__DASHBOARD_SUMMARY__', $DashboardSummary)
 
 $exitCode = 1
 try {

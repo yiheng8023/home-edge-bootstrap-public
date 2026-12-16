@@ -57,6 +57,8 @@ try {
   Copy-Item -LiteralPath (Join-Path $Repo "scripts\check-router-status.ps1") -Destination (Join-Path $GitRoot "scripts\check-router-status.ps1")
   New-Item -ItemType Directory -Force (Join-Path $GitRoot "scripts\lib") | Out-Null
   Copy-Item -LiteralPath (Join-Path $Repo 'scripts\lib\service-health-summary.sh') -Destination (Join-Path $GitRoot 'scripts\lib')
+  New-Item -ItemType Directory -Force (Join-Path $GitRoot 'adapters/merlin') | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Repo 'adapters/merlin/dashboard-summary.sh') -Destination (Join-Path $GitRoot 'adapters/merlin')
   Set-Content -LiteralPath (Join-Path $GitRoot "tracked.txt") -Encoding ASCII -Value "clean"
   & $GitExe -C $GitRoot init --quiet
   & $GitExe -C $GitRoot config user.name "Fixture User"
@@ -75,6 +77,10 @@ try {
   }
   $ExpectedCommit = (& $GitExe -C $GitRoot rev-parse HEAD).Trim()
   $GitRemote = Read-CapturedRemoteScript -CapturePath $GitCapture
+  if (-not $GitRemote.Contains('controller_dashboard_config_state:-unknown') -or
+      [regex]::Matches($GitRemote, '(?m)^\s*(?:echo|printf)\s+["'']dashboard_config_state=').Count -ne 1) {
+    throw "Router status must report exactly one merged dashboard configuration state"
+  }
   if ($GitRemote -notmatch "HOME_EDGE_EXPECTED_SOURCE_KIND=git") {
     throw "clean Git checkout did not retain Git source identity. Captured: $GitRemote"
   }
@@ -98,6 +104,8 @@ try {
   Copy-Item -LiteralPath (Join-Path $Repo "scripts\check-router-status.ps1") -Destination (Join-Path $NoDotGitRoot "scripts\check-router-status.ps1")
   New-Item -ItemType Directory -Force (Join-Path $NoDotGitRoot "scripts\lib") | Out-Null
   Copy-Item -LiteralPath (Join-Path $Repo 'scripts\lib\service-health-summary.sh') -Destination (Join-Path $NoDotGitRoot 'scripts\lib')
+  New-Item -ItemType Directory -Force (Join-Path $NoDotGitRoot 'adapters/merlin') | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Repo 'adapters/merlin/dashboard-summary.sh') -Destination (Join-Path $NoDotGitRoot 'adapters/merlin')
   $NoDotGitCapture = Join-Path $Base "no-dot-git.remote.sh"
   $Result = Invoke-StatusHelper -SourceRoot $NoDotGitRoot -PathValue "$FakeBin;$OldPath" -CapturePath $NoDotGitCapture
   if ($Result.Status -ne 42) {
@@ -143,7 +151,7 @@ try {
   if ($Source -notmatch "HOME_EDGE_EXPECTED_SOURCE_") {
     throw "PowerShell status helper does not bind expected local source identity"
   }
-  foreach ($EvidenceText in @("runtime_active_config_path", "runtime_process_identity", "SUBSCRIPTION_RUNTIME_EVIDENCE_MAX_AGE_SEC", "route_evidence_probe_id", "route_evidence_identity_state", "route_evidence_region_constraint", "route_evidence_verification_state=unavailable", "cache_apply_path_alias", "controller_dashboard_config_state:-unknown")) {
+  foreach ($EvidenceText in @("runtime_active_config_path", "runtime_process_identity", "SUBSCRIPTION_RUNTIME_EVIDENCE_MAX_AGE_SEC", "route_evidence_probe_id", "route_evidence_identity_state", "route_evidence_region_constraint", "route_evidence_verification_state=unavailable", "cache_apply_path_alias")) {
     if ($Source -notmatch [regex]::Escape($EvidenceText)) { throw "PowerShell status helper lacks conservative evidence text: $EvidenceText" }
   }
   if ($Source -match [regex]::Escape('route_evidence_identity=$(route_value route_identity)')) {
@@ -156,6 +164,7 @@ try {
     if ($Source -notmatch $Field) { throw "PowerShell status helper lacks safe provenance field: $Field" }
   }
   foreach ($Entry in @($Source, $AuditSource)) {
+    if (-not $Entry.Contains('dashboard-summary.sh')) { throw "Missing shared dashboard helper" }
     if (-not $Entry.Contains('service-health-summary.sh')) { throw "Missing shared service-status helper" }
   }
   foreach ($CachedStatusSource in @((Read-CapturedRemoteScript -CapturePath $NoGitExeCapture))) {

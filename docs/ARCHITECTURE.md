@@ -20,6 +20,8 @@ Run `ubus call system board` on an OpenWrt device you administer. Keep its JSON 
 
 Shell and PowerShell status and baseline checks embed the same `scripts/lib/service-health-summary.sh` over the existing read-only session. No additional router installation is needed.
 
+For Merlin the host also embeds `adapters/merlin/dashboard-summary.sh`. If the controller does not confirm an external UI, the adapter prioritizes the recognized active configuration over stale files. It emits one configuration result. Reachability still requires a separate client check.
+
 ## Layers
 
 ### Operator entry and host/device isolation

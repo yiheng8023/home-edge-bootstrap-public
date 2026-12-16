@@ -13,6 +13,8 @@
 
 状态和基线检查在 Shell 和 PowerShell 下共用 `scripts/lib/service-health-summary.sh`，通过现有只读会话传入，路由器无须额外安装。
 
+Merlin 的面板配置由宿主随同一会话发送的 `adapters/merlin/dashboard-summary.sh` 汇总。控制器没有给出肯定结果时，优先读取已识别的活动配置，避免旧配置干扰。每次只报告一个配置状态，面板能否打开需要从客户端另行验证。
+
 ## 分层
 
 ### 操作入口与宿主、设备隔离

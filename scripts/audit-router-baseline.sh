@@ -18,6 +18,8 @@ mkdir -p "$(dirname "$log_path")" "$(dirname "$known_hosts_file")"
 
 summary_path="$(CDPATH= cd "$(dirname "$0")" && pwd)/lib/service-health-summary.sh"
 service_summary=$(cat "$summary_path") && [ -n "$service_summary" ] || exit 1
+dashboard_path="$(CDPATH= cd "$(dirname "$0")/.." && pwd)/adapters/merlin/dashboard-summary.sh"
+dashboard_summary=$(cat "$dashboard_path") && [ -n "$dashboard_summary" ] || exit 1
 remote_script='PATH="/sbin:/bin:/usr/sbin:/usr/bin:/jffs/scripts:/jffs/bin:/opt/bin:/opt/sbin:${PATH:-}"
 export PATH
 
@@ -238,6 +240,7 @@ if printf "%s\n" "$cron_list" | grep -q "home_edge_selfheal"; then
 fi
 controller_state="unknown"
 controller_auth_state="unknown"
+controller_dashboard_config_state="unknown"
 controller_observation_state="unknown"
 runtime_process_state="unknown"
 runtime_active_config_path="unknown"
@@ -440,15 +443,7 @@ fi
 print_kv "subscription_state" "$subscription_state"
 print_kv "subscription_consumption_state" "$subscription_consumption_state"
 
-dashboard_config_state="${controller_dashboard_config_state:-unknown}"
-for runtime_config in /etc/ShellClash/config.yaml /etc/ShellClash/config.yml /jffs/ShellClash/config.yaml /jffs/ShellCrash/config.yaml /jffs/ShellCrash/config.yml /jffs/ShellCrash/yamls/config.yaml /jffs/ShellCrash/yamls/config.yml /jffs/shellclash/config.yaml /tmp/ShellClash/config.yaml /tmp/shellclash/config.yaml /etc/clash/config.yaml /tmp/clash/config.yaml /jffs/clash/config.yaml; do
-  if [ -r "$runtime_config" ] && grep -Eq '^[[:space:]]*external-ui[[:space:]]*:[[:space:]]*[^#[:space:]]' "$runtime_config"; then
-    dashboard_config_state="configured"
-    break
-  fi
-done
-print_kv "dashboard_config_state" "$dashboard_config_state"
-print_kv "dashboard_reachability_state" "unverified"
+'"$dashboard_summary"'
 echo
 echo "## Baseline State"
 baseline_state="reviewed"

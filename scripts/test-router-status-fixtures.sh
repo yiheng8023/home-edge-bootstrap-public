@@ -151,6 +151,32 @@ grep -q '^route_evidence_classification=unknown$' "$tmp/observer-failure.out" ||
 grep -q '^route_evidence_identity_state=missing$' "$tmp/observer-failure.out" ||
   fail "verify failure did not preserve a redacted missing route identity state"
 
+# The controller may omit an external UI that is configured by the runtime.
+[ "$(grep -c '^dashboard_config_state=' "$tmp/observer-failure.out")" = 1 ] ||
+  fail "status emitted conflicting dashboard configuration states"
+sed '/^home_edge_dashboard_summary \\/,$d' "$repo/adapters/merlin/dashboard-summary.sh" >"$tmp/dashboard.fragment"
+. "$tmp/dashboard.fragment"
+check_dashboard() {
+  controller_dashboard_config_state=$1 runtime_active_config_path=$2 \
+    home_edge_dashboard_summary "$tmp/stale" "$tmp/current" >"$tmp/dashboard.out"
+  [ "$(wc -l <"$tmp/dashboard.out")" -eq 2 ] &&
+    grep -qx "dashboard_config_state=$3" "$tmp/dashboard.out" &&
+    grep -qx 'dashboard_reachability_state=unverified' "$tmp/dashboard.out" ||
+    fail "unexpected dashboard evidence for $1 / $3"
+}
+check_dashboard unknown unknown unknown
+check_dashboard configured unknown configured
+check_dashboard not_configured unknown not_configured
+printf '%s\n' 'external-ui: /stale' >"$tmp/stale"
+check_dashboard unknown "$tmp/current" unknown
+for empty in '""' "''" 'null' '~' '# absent' '  ' '"  "  # absent'; do
+  printf 'external-ui: %s\n' "$empty" >"$tmp/current"
+  check_dashboard not_configured "$tmp/current" not_configured
+done
+printf '%s\n' 'external-ui: /dashboard # current' >"$tmp/current"
+check_dashboard not_configured "$tmp/current" configured
+check_dashboard unknown unknown configured
+
 # Exercise only the new cached-status fragment: no router or network commands.
 cat >"$tmp/service-health-helper" <<'EOF'
 #!/bin/sh
@@ -162,6 +188,7 @@ echo 'raw_profile=private-marker'
 EOF
 chmod 755 "$tmp/service-health-helper"
 for entry in check-router-status.sh check-router-status.ps1 audit-router-baseline.sh audit-router-baseline.ps1; do
+  grep -q 'dashboard-summary.sh' "$repo/scripts/$entry" || fail "$entry omitted shared dashboard status"
   grep -q 'service-health-summary.sh' "$repo/scripts/$entry" || fail "$entry omitted shared service status"
 done
 for source in lib/service-health-summary.sh; do

@@ -67,6 +67,9 @@ else {
 $SummaryPath = Join-Path $PSScriptRoot 'lib/service-health-summary.sh'
 $ServiceSummary = [IO.File]::ReadAllText($SummaryPath).Replace("`r`n", "`n").TrimEnd()
 if (-not $ServiceSummary) { throw 'Missing service status helper' }
+$DashboardPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'adapters/merlin/dashboard-summary.sh'
+$DashboardSummary = [IO.File]::ReadAllText($DashboardPath).Replace("`r`n", "`n").TrimEnd()
+if (-not $DashboardSummary) { throw 'Missing Merlin dashboard summary' }
 $RemoteCommand = @'
 probe_api() {
   u="${1%/}"
@@ -207,7 +210,6 @@ if [ -x "$self_heal_observer" ] && [ ! -L "$self_heal_observer" ]; then
   fi
   echo "controller_state=$controller_state"
   echo "controller_auth_state=$controller_auth_state"
-  echo "dashboard_config_state=$controller_dashboard_config_state"
   echo "controller_observation_state=$controller_observation_state"
   route_output=$(HEAL_VERIFY_ONLY=1 HEAL_LOG_OVERRIDE=/dev/null sh "$self_heal_observer" 2>/dev/null)
   route_exit=$?
@@ -234,7 +236,7 @@ if [ -x "$self_heal_observer" ] && [ ! -L "$self_heal_observer" ]; then
 else
   echo "controller_state=unknown"
   echo "controller_auth_state=unknown"
-  echo "dashboard_config_state=unknown"
+  controller_dashboard_config_state=unknown
   echo "controller_observation_state=missing_observer"
   echo "route_evidence_probe_id=unknown"
   echo "route_evidence_identity_state=missing"
@@ -312,15 +314,7 @@ do
   probe_api "$u"
 done
 echo "--- dashboard evidence ---"
-dashboard_config_state=${controller_dashboard_config_state:-unknown}
-for runtime_config in /etc/ShellClash/config.yaml /etc/ShellClash/config.yml /jffs/ShellClash/config.yaml /jffs/ShellCrash/config.yaml /jffs/ShellCrash/config.yml /jffs/ShellCrash/yamls/config.yaml /jffs/ShellCrash/yamls/config.yml /jffs/shellclash/config.yaml /tmp/ShellClash/config.yaml /tmp/shellclash/config.yaml /etc/clash/config.yaml /tmp/clash/config.yaml /jffs/clash/config.yaml; do
-  if [ -r "$runtime_config" ] && grep -Eq '^[[:space:]]*external-ui[[:space:]]*:[[:space:]]*[^#[:space:]]' "$runtime_config"; then
-    dashboard_config_state=configured
-    break
-  fi
-done
-echo "dashboard_config_state=$dashboard_config_state"
-echo "dashboard_reachability_state=unverified"
+__DASHBOARD_SUMMARY__
 echo "--- self-heal api cache ---"
 test -r /tmp/self-heal.api && cat /tmp/self-heal.api || true
 echo
@@ -328,6 +322,7 @@ echo "--- self-heal log ---"
 tail -n 20 /tmp/self-heal.log 2>/dev/null || true
 '@
 $RemoteCommand = $RemoteCommand.Replace('__SERVICE_HEALTH_SUMMARY__', $ServiceSummary)
+$RemoteCommand = $RemoteCommand.Replace('__DASHBOARD_SUMMARY__', $DashboardSummary)
 $RemoteCommand = $RemoteCommand.Replace("__EXPECTED_KIND__", $ExpectedSourceKind).Replace("__EXPECTED_COMMIT__", $ExpectedSourceCommit).Replace("__EXPECTED_VERSION__", $ExpectedSourceVersion)
 $RemoteDecoder = @'
 set -eu

@@ -4,6 +4,7 @@
 
 ## v0.1.18 (2026-12-17)
 
+- **Report dashboard configuration once.** Shell and PowerShell diagnostics share the adapter that reconciles controller and configuration evidence. Client reachability remains a separate check.
 - **Check capabilities before automatic selection.** PLAN reads controller identity, rule mode and inline node identities. Binding requires an authorized reload, fresh instances, consistent settings and preserved manual choices. Missing capabilities leave observation and manual control available. Restart or external reload requires a new binding.
 - **Reduce router storage.** The host packages the Merlin adapter's file list. Tests, documentation, build tools and local caches stay on the host. The router retains runtime, verification, maintenance and recovery files.
 - **Reuse native services.** Prefer firmware startup and scheduling. Scheduled writes wait for the clock, runtime and recovery state. The adapter can query configured time peers without setting the clock or adding a daemon.
