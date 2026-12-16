@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import os
 import pathlib
 import posixpath
@@ -80,28 +81,7 @@ def assert_no_relative_links(rendered: str, label: str) -> None:
         fail(f"{label} retained a relative Markdown link: {target}")
 
 
-def required_assets(surface: str, version: str) -> tuple[str, ...]:
-    if surface == "private":
-        return (
-            f"home-edge-bootstrap-{version}.zip",
-            f"home-edge-bootstrap-{version}.tar.gz",
-            "RELEASE-MANIFEST.json",
-            "SHA256SUMS",
-        )
-    return (
-        f"home-edge-bootstrap-{version}-offline.zip",
-        f"home-edge-bootstrap-{version}-offline.tar.gz",
-        f"home-edge-bootstrap-{version}-source.zip",
-        f"home-edge-bootstrap-{version}-source.tar.gz",
-        "mihomo-v1.19.32-source-complete.tar.gz",
-        "shellcrash-1.9.4-source-complete.tar.gz",
-        "RELEASE-MANIFEST.json",
-        "SBOM.spdx.json",
-        "SHA256SUMS",
-    )
-
-
-def expected_labels(surface: str, version: str) -> dict[str, str]:
+def expected_labels(notes_root: pathlib.Path, surface: str, version: str) -> dict[str, str]:
     if surface == "private":
         return {
             f"home-edge-bootstrap-{version}.zip": "Windows portable package",
@@ -109,6 +89,16 @@ def expected_labels(surface: str, version: str) -> dict[str, str]:
             "SHA256SUMS": "Checksums - download with one selected package",
             "RELEASE-MANIFEST.json": "Release manifest - provenance and audit",
         }
+    # Derive the corresponding-source filenames independently of the builder.
+    lock = json.loads((notes_root / "config/third-party-lock.json").read_text(encoding="utf-8"))
+    components = lock["components"]
+    versions = {item["id"]: item["version"] for item in components}
+    if len(versions) != len(components) or not {"mihomo-linux-arm64", "shellcrash"} <= versions.keys():
+        fail("duplicate or missing runtime component in third-party lock")
+    mihomo, shellcrash = versions["mihomo-linux-arm64"], versions["shellcrash"]
+    if any(not isinstance(v, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", v)
+           for v in (mihomo, shellcrash)):
+        fail("invalid third-party release version")
     return {
         f"home-edge-bootstrap-{version}-offline.zip": "Windows offline package - runtime included",
         f"home-edge-bootstrap-{version}-offline.tar.gz": "macOS/Linux offline package - runtime included",
@@ -117,13 +107,13 @@ def expected_labels(surface: str, version: str) -> dict[str, str]:
         "SHA256SUMS": "Checksums - download with one selected package",
         "RELEASE-MANIFEST.json": "Release manifest - provenance and audit",
         "SBOM.spdx.json": "SPDX SBOM - audit",
-        "mihomo-v1.19.32-source-complete.tar.gz": "Mihomo complete source - not required for installation",
-        "shellcrash-1.9.4-source-complete.tar.gz": "ShellCrash complete source - not required for installation",
+        f"mihomo-{mihomo}-source-complete.tar.gz": "Mihomo complete source - not required for installation",
+        f"shellcrash-{shellcrash}-source-complete.tar.gz": "ShellCrash complete source - not required for installation",
     }
 
 
 def assert_current_release_contract(
-    rendered: str, label: str, surface: str, version: str
+    rendered: str, label: str, surface: str, version: str, expected: dict[str, str]
 ) -> tuple[frozenset[str], tuple[tuple[str, str], ...]]:
     version_headings = VERSION_HEADING_RE.findall(rendered)
     if version_headings != [version]:
@@ -146,7 +136,7 @@ def assert_current_release_contract(
         if tag != version:
             fail(f"{label} links to historical release download tag: {tag}")
         downloads.add(asset)
-    expected_assets = set(required_assets(surface, version))
+    expected_assets = set(expected)
     if downloads != expected_assets:
         fail(
             f"{label} download targets do not exactly match the current asset contract: "
@@ -154,7 +144,6 @@ def assert_current_release_contract(
         )
 
     label_rows = dict(LABEL_ROW_RE.findall(rendered))
-    expected = expected_labels(surface, version)
     actual_labels = {asset: label_rows.get(asset) for asset in expected}
     if actual_labels != expected:
         fail(
@@ -312,7 +301,7 @@ def exercise(root: pathlib.Path, notes_root: pathlib.Path, surface: str) -> None
                 f"{document.name} current version {version_headings[0]} does not match "
                 f"{current_version}"
             )
-        for asset in required_assets(surface, current_version):
+        for asset in expected_labels(notes_root, surface, current_version):
             if asset not in text:
                 fail(f"{document.name} does not explain release asset: {asset}")
 
@@ -330,7 +319,10 @@ def exercise(root: pathlib.Path, notes_root: pathlib.Path, surface: str) -> None
             rendered = output.read_text(encoding="utf-8")
             assert_no_relative_links(rendered, relative)
             rendered_contracts.append(
-                assert_current_release_contract(rendered, relative, surface, current_version)
+                assert_current_release_contract(
+                    rendered, relative, surface, current_version,
+                    expected_labels(notes_root, surface, current_version),
+                )
             )
             if f"https://github.com/{REPOSITORY}/blob/{current_version}/" not in rendered:
                 fail(f"{relative} did not produce a tag-pinned repository link")
