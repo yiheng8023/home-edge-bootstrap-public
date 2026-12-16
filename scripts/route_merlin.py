@@ -6,25 +6,21 @@ import subprocess
 from pathlib import Path
 
 from route_policy import check, label
+from route_profiles import PROFILES
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'adapters/merlin/service-routes.sh'
-# This narrow profile deliberately excludes shared Google/Cloudflare/WorkOS hosts.
-DOMAINS = {
-    'anthropic': ['claude.ai', 'anthropic.com', 'claude.com', 'claudeusercontent.com'],
-    'openai': ['chatgpt.com', 'openai.com', 'oaistatic.com', 'oaiusercontent.com', 'oaistatsig.com'],
-    'gemini': ['gemini.google.com', 'geminiweb-pa.clients6.google.com', 'gemini.gstatic.com',
-               'bard.google.com', 'aistudio.google.com', 'generativelanguage.googleapis.com'],
-}
-EXAMPLES = {'anthropic': ['api.anthropic.com', 'platform.claude.com', 'assets.claude.ai',
-                          'bridge.claudeusercontent.com'],
-            'openai': ['auth.openai.com', 'api.openai.com']}
 
 
 def profile(key):
-    return [('DOMAIN,' if key == 'gemini' else 'DOMAIN-SUFFIX,') + d for d in DOMAINS[key]]
+    spec = PROFILES[key]
+    return [('DOMAIN-SUFFIX,' if spec.suffix else 'DOMAIN,') + d for d in spec.hosts]
 
 
 def script(request):
+    if request['action'] == 'inspect':
+        # Include matching parent suffixes when comparing boot and live rules.
+        # Observation covers example hosts too, without adding write authority.
+        request = dict(request, observe=sorted({h for p in PROFILES.values() for h in p.hosts + p.examples}))
     encoded = base64.b64encode(json.dumps(request, ensure_ascii=False).encode()).decode()
     return SCRIPT.read_text(encoding='utf-8').replace('__REQUEST_B64__', encoded).encode()
 
@@ -59,7 +55,7 @@ def validate_block(block):
     seen = set()
     while rest:
         domain, target = rest[0].rsplit(',', 1)
-        keys = [k for k in DOMAINS if profile(k)[0] == domain]
+        keys = [k for k in PROFILES if profile(k)[0] == domain]
         check(len(keys) == 1 and keys[0] not in seen and label(target), 'edited rule block')
         expected = [p + ',' + target for p in profile(keys[0])]
         check(rest[:len(expected)] == expected, 'incomplete rule block')
@@ -109,8 +105,8 @@ def normalize(data):
         if len(fields) == 3 and fields[0].upper() in ('DOMAIN', 'DOMAIN-SUFFIX'):
             kind = 'Domain' if fields[0].upper() == 'DOMAIN' else 'DomainSuffix'
             stored.append((kind, fields[1].strip().lower(), fields[2].strip()))
-    for key, hosts in DOMAINS.items():
-        checked = hosts + EXAMPLES.get(key, [])
+    for key, spec in PROFILES.items():
+        checked = spec.hosts + spec.examples
         targets = [first_target(data['rules'], h) for h in checked]
         persistent = [first_target(stored, h) for h in checked]
         route = targets[0]
@@ -131,7 +127,11 @@ def normalize(data):
         # Keep the first-match detail so the UI never presents one as the whole route.
         endpoints = {h: t for h, t in zip(checked, targets)
                      if t in graph and label(t)}
-        facts['services'][key] = dict(route=route, state=state, endpoints=endpoints)
+        # Keep both sides for read-only diagnostics. Never print a raw rule or
+        # an unknown label supplied by an adapter.
+        matches = {h: (saved if saved in graph and label(saved) else None, endpoints.get(h))
+                   for h, saved in zip(checked, persistent)}
+        facts['services'][key] = dict(route=route, state=state, endpoints=endpoints, matches=matches)
     return facts
 
 
@@ -161,7 +161,7 @@ def commit(target, snapshot, entries, restore=False):
     check(not restore or entries == snapshot['previous'], 'rollback changed')
     check(all(r.rsplit(',', 1)[1] in snapshot['nodes'] for r in entries), 'route missing')
     answer = remote(target, {'action': 'restore' if restore else 'apply', 'snapshot_hash': snapshot['snapshot_hash'],
-                             'rules': entries, 'allow': [p for k in DOMAINS for p in profile(k)]})
+                             'rules': entries, 'allow': [p for k in PROFILES for p in profile(k)]})
     check(answer.strip() in (b'applied', b'unchanged'), 'unconfirmed change')
     after, _ = inspect(target)
     check(after['managed'] == entries, 'readback failed')

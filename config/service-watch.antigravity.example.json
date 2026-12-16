@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "proxy_url": "http://127.0.0.1:7890",
+  "timeout_sec": 6,
+  "services": [
+    {
+      "name": "antigravity_account",
+      "host": "oauth2.googleapis.com",
+      "dependencies": ["www.googleapis.com", "businessaicode.googleapis.com"]
+    },
+    {
+      "name": "antigravity_models",
+      "host": "daily-cloudcode-pa.googleapis.com",
+      "dependencies": ["cloudcode-pa.googleapis.com", "aicode.googleapis.com", "jetski-webchannel.googleapis.com"]
+    }
+  ]
+}

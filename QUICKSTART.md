@@ -126,7 +126,7 @@ fixtures are not field certification for a router, firmware build, provider, or 
 
 The **GitHub** link at the top of the main menu opens this distribution’s repository. Colored braces group related actions. Narrow terminals use a single column. Use **A → 4** for recent anonymous checks or **A → 8** to check now. [Enable observation first](docs/SERVICE_ROUTING.md). No dedicated group is required. Checks preserve your routes and cannot verify signed-in replies. Use **A → C** to record a manual client check in the terminal without supplying account data.
 
-**Already installed and want separate AI routes?** Press **A** in the launcher and choose **4** to inspect. After changing devices or subscriptions, use **2** for preferences and **1** to review each service. Option **5** checks official region lists online. See the [service routing guide](docs/SERVICE_ROUTING.md) for the current source version.
+**Already installed and want separate AI routes?** Press **A** in the launcher and choose **4** to inspect. After changing devices or subscriptions, use **2** for preferences and **1** to review each service. Option **5** checks official region lists online. Antigravity has a separate profile for login, account and model endpoints. It requires an explicit region preference. See the [service routing guide](docs/SERVICE_ROUTING.md) for the current source version.
 
 Subscription refresh and route self-heal have separate authority. Refresh validates node changes, preserves the selected nodes, and cancels when those choices change during preparation; it does not decide which node is best for an application. A latency result or an `[AI]` label is not an application-availability guarantee.
 

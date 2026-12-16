@@ -16,7 +16,7 @@ def label(value):
             and not any(unicodedata.category(c).startswith('C') or c in ',#\\":{}\'' for c in value))
 
 
-def validate(catalog, prefs, *, sources):
+def validate(catalog, prefs, *, sources, explicit_only=()):
     check(catalog.keys() == {'version', 'aliases', 'services'} and catalog['version'] == 1)
     aliases = catalog['aliases']
     check(0 < len(aliases) <= 250)
@@ -34,9 +34,10 @@ def validate(catalog, prefs, *, sources):
         codes = data['listed'] + data['unlisted']
         check(isinstance(codes, list) and len(codes) == len(set(codes)) and set(codes) <= aliases.keys())
     check(prefs.keys() == {'version', 'services'} and prefs['version'] == 1)
-    check(prefs['services'].keys() <= sources.keys())
-    for value in prefs['services'].values():
-        check(value in ('keep', 'recommend') or
+    check(set(explicit_only).isdisjoint(sources) and len(set(explicit_only)) == len(explicit_only))
+    check(prefs['services'].keys() <= sources.keys() | set(explicit_only))
+    for key, value in prefs['services'].items():
+        check(value == 'keep' or (value == 'recommend' and key in sources) or
               (isinstance(value, list) and 0 < len(value) == len(set(value)) and set(value) <= aliases.keys()),
               'invalid service preference')
 
@@ -76,6 +77,7 @@ def inventory(graph, aliases):
     patterns = tuple(region_patterns(aliases))
     hints = {name: match_region(name, patterns) for name in graph}
     memo = {}
+    available = set()
 
     def visit(name, seen):
         if name in seen or len(seen) > 16 or name not in graph:
@@ -89,21 +91,29 @@ def inventory(graph, aliases):
         kind = node['kind']
         hint = hints[name]
         if kind == 'leaf':
-            result = hint if node['alive'] is True and hint != 'mixed' else None
+            result = hint if hint != 'mixed' else None
         elif kind in ('select', 'pool') and node['members'] and node['now'] in node['members']:
             children = {visit(x, seen | {name}) for x in node['members']}
             one = next(iter(children)) if len(children) == 1 else None
-            result = one if one and hint in (None, one) and node['alive'] is True else None
+            result = one if one and hint in (None, one) else None
         else:
             result = None
+        # Distinguish a homogeneous group from a fully available new target.
+        # An idle member's outage must not pin a healthy pool to a single leaf.
+        if result and node['alive'] is True and (kind == 'leaf' or all(x in available for x in node['members'])):
+            available.add(name)
         memo[name] = result
         return result
 
-    def current(name):
+    def current(name, *, retain=False):
+        if retain and not memo.get(name):
+            return None
         seen = set()
         while name in graph and name not in seen and len(seen) <= 16:
             seen.add(name)
             n = graph[name]
+            if retain and n['alive'] is not True:
+                return None
             if n['kind'] == 'leaf':
                 return hints[name] if n['alive'] is True and hints[name] != 'mixed' else None
             if n['kind'] not in ('pool', 'select') or n['now'] not in n['members']:
@@ -113,43 +123,50 @@ def inventory(graph, aliases):
 
     # Only ordinary, existing, single-region groups or leaves can be targets.
     choices = {n: visit(n, set()) for n in graph if label(n)}
-    return {n: c for n, c in choices.items() if c}, current
+    return {n: c for n, c in choices.items() if n in available}, current
 
 
-def plan(catalog, prefs, facts, today, *, sources):
-    validate(catalog, prefs, sources=sources)
+def plan(catalog, prefs, facts, today, *, sources, explicit_only=()):
+    validate(catalog, prefs, sources=sources, explicit_only=explicit_only)
     graph = facts['graph']
     choices, current = inventory(graph, catalog['aliases'])
     decisions = {}
-    for key, policy in catalog['services'].items():
+    for key in (*catalog['services'], *explicit_only):
+        policy = catalog['services'].get(key)
         observed = facts['services'][key]
         route = observed.get('route')
         endpoints = observed.get('endpoints', {})
         multiple = len(set(endpoints.values())) > 1
         area = None if multiple else current(route)
         desired = prefs['services'].get(key, 'keep')
-        age = (today - dt.date.fromisoformat(policy['reviewed'])).days
-        fresh = 0 <= age <= MAX_AGE
-        listed = policy['listed'] if fresh else []
+        if policy is None:
+            # This is a user constraint, never a provider availability claim.
+            allowed = [] if desired == 'keep' else desired
+            support, reviewed = 'unknown', None
+        else:
+            reviewed = policy['reviewed']
+            fresh = 0 <= (today - dt.date.fromisoformat(reviewed)).days <= MAX_AGE
+            listed = policy['listed'] if fresh else []
+            support = ('stale' if not fresh else 'listed' if area in listed else
+                       'unlisted' if area in policy['unlisted'] else 'unknown')
+            requested = [] if desired == 'keep' else desired
+            allowed = listed if desired == 'recommend' else [c for c in requested if c in listed]
         entry = decisions[key] = dict(current=None if multiple else route, region=area, target=None,
                                       endpoints={h: (t, current(t)) for h, t in endpoints.items()} if multiple else {},
-                                      state=observed['state'], reviewed=policy['reviewed'],
-                                      support=('stale' if not fresh else 'listed' if area in listed else
-                                               'unlisted' if area in policy['unlisted'] else 'unknown'))
+                                      state=observed['state'], reviewed=reviewed, support=support)
         if observed['state'] in ('drift', 'unresolved'):
             entry['reason'] = observed['state']
         elif desired == 'keep':
             entry['reason'] = 'keep'
         elif observed['state'] == 'managed_elsewhere':
             entry['reason'] = observed['state']
-        elif not fresh:
+        elif support == 'stale':
             entry['reason'] = 'stale'
-        elif (observed['state'] == 'aligned' and area in listed and choices.get(route) == area and
-              (desired == 'recommend' or area == desired[0])):
+        elif (observed['state'] == 'aligned' and area in allowed and current(route, retain=True) == area and
+              (desired == 'recommend' or not set(allowed[:allowed.index(area)]).intersection(choices.values()))):
             entry['reason'] = 'already_aligned'
         else:
             # A proposal is never authorization to replace a user's manual selection.
-            allowed = listed if desired == 'recommend' else [c for c in desired if c in listed]
             available = [n for n, c in choices.items() if c in allowed]
             if not available:
                 entry['reason'] = 'no_verified_region' if not allowed else 'no_candidate'

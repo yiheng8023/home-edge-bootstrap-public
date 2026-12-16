@@ -194,12 +194,18 @@ if [ "$action" = inspect ]; then
     fi
   fi
   # No subscription URLs, source YAML, connection history or credentials leave the router.
-  jq -c --arg snapshot_hash "$snapshot_hash" --argjson watch_failed "$watch_failed" --slurpfile watch "$work/watch" --slurpfile graph "$work/nodes" --slurpfile meta "$work/meta" --rawfile overlay "$work/custom" '
+  jq -c --arg snapshot_hash "$snapshot_hash" --argjson watch_failed "$watch_failed" --slurpfile watch "$work/watch" --slurpfile graph "$work/nodes" --slurpfile meta "$work/meta" --rawfile overlay "$work/custom" --slurpfile req "$work/request" '
+    def observed:
+      split(",") as $fields |
+      ($fields[0]|ascii_upcase) as $kind |
+      ($fields[1]|ascii_downcase|gsub("^ +| +$";"")) as $host |
+      any($req[0].observe[]; . == $host or ($kind=="DOMAIN-SUFFIX" and endswith("."+$host)));
     {snapshot_hash:$snapshot_hash,watch:$watch[0],watch_failed:$watch_failed,nodes:$graph[0],managed:$meta[0].current,previous:$meta[0].previous,
      overlay:($overlay|split("\n")|map(
-       select(test("^ *- +[\"\u0027]?DOMAIN(-SUFFIX)?,[^,]*(claude|anthropic|openai|chatgpt|oaistatic|oaistatsig|oaiusercontent|gemini|bard|aistudio|generativelanguage)";"i")) |
+       select(test("^ *- +[\"\u0027]?DOMAIN(-SUFFIX)?,";"i")) |
        sub("^ *- +";"") | sub("[[:space:]]+#.*$";"") | sub("[[:space:]]+$";"") |
-       if startswith("\"") then fromjson? elif startswith("\u0027") and endswith("\u0027") then .[1:-1] | gsub("\u0027\u0027";"\u0027") else . end)),
+       if startswith("\"") then fromjson? elif startswith("\u0027") and endswith("\u0027") then .[1:-1] | gsub("\u0027\u0027";"\u0027") else . end |
+       select(observed))),
      rules:map(select(.type|IN("Match","DomainKeyword","DomainSuffix","Domain","RuleSet","GeoSite","DomainRegex","DomainWildcard","AND","OR","NOT","SubRules"))|[.type,.payload,.proxy])}' "$work/rules"
   exit 0
 fi

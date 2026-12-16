@@ -11,6 +11,7 @@ import tempfile
 
 import route_merlin as adapter
 from route_policy import check, plan, validate
+from route_profiles import EXPLICIT_ONLY, PROFILES
 from route_regions import SOURCES, refresh
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ HOME = Path.home() / '.config' / 'home-edge-bootstrap'
 PREFS = HOME / 'routes.json'
 CACHE = HOME / 'regions.json'
 SITE = CONFIG / 'site-routes.json'
-TITLES = {'openai': 'ChatGPT / OpenAI', 'anthropic': 'Claude / Anthropic', 'gemini': 'Gemini'}
+TITLES = {key: spec.title for key, spec in PROFILES.items()}
 REASONS = {
     'keep': ('按用户选择保留', 'Keep by request'),
     'already_aligned': ('已有分流符合偏好', 'Existing route matches'),
@@ -109,14 +110,14 @@ def settings(args):
     prefs = load(prefs_path) if prefs_path.exists() or args.preferences else {
         'version': 1, 'services': {s: 'recommend' for s in SOURCES}}
     catalog = load(args.catalog or CONFIG / 'service-regions.json')
-    validate(catalog, prefs, sources=SOURCES)
+    validate(catalog, prefs, sources=SOURCES, explicit_only=EXPLICIT_ONLY)
     if not args.catalog and CACHE.exists():
         cached = load(CACHE)
-        validate(cached, prefs, sources=SOURCES)
+        validate(cached, prefs, sources=SOURCES, explicit_only=EXPLICIT_ONLY)
         for key, item in cached['services'].items():
             if item['reviewed'] >= catalog['services'][key]['reviewed']:
                 catalog['services'][key] = item
-    validate(catalog, prefs, sources=SOURCES)
+    validate(catalog, prefs, sources=SOURCES, explicit_only=EXPLICIT_ONLY)
     return catalog, prefs
 
 
@@ -144,8 +145,12 @@ def review_regions(args, catalog, interactive):
     return not failed
 
 
-def show(args, facts, catalog, prefs):
-    decisions = plan(catalog, prefs, facts, dt.date.today(), sources=SOURCES)
+def decisions_for(facts, catalog, prefs):
+    return plan(catalog, prefs, facts, dt.date.today(), sources=SOURCES, explicit_only=EXPLICIT_ONLY)
+
+
+def show(args, facts, catalog, prefs, *, inspect=False):
+    decisions = decisions_for(facts, catalog, prefs)
     zh = args.lang == 'zh-CN'
     print('目标 / Target', args.router)
     print('偏好 / Preferences', args.preferences or (PREFS if PREFS.exists() else SITE if SITE.exists() else 'recommend'))
@@ -153,13 +158,21 @@ def show(args, facts, catalog, prefs):
         code = item['state']
         text = STATES[code] if zh else code
         support = SUPPORT[item['support']] if zh else item['support']
-        if item['endpoints']:
+        matches = facts['services'][key].get('matches') if inspect else None
+        if matches and (PROFILES[key].shared or code in ('drift', 'unresolved', 'split')):
+            heading = '持久覆盖 → 运行规则，? 表示未核实' if zh else 'Stored override → live rule, ? means unverified'
+            print(f"{i}. {TITLES[key]}   {heading} [{item['region'] or '?'} / {support}]")
+            for host, (stored, live) in matches.items():
+                print(f"    {host}   {stored or '?'} → {live or '?'}")
+        elif item['endpoints']:
             print(f"{i}. {TITLES[key]}   " + ('按域名分流' if zh else 'Per-domain routes'))
             for host, (target, area) in item['endpoints'].items():
                 print(f"    {host} → {target} [{area or '?'}]")
         else:
             print(f"{i}. {TITLES[key]}   {item['current'] or '?'}   [{item['region'] or '?'} / {support}]")
-        print('   ', text, '·', item['reviewed'], '·', prefs['services'].get(key, 'keep'), '·',
+        basis = item['reviewed'] or ('仅按明确偏好，未核实地区支持' if zh else
+                                     'Explicit preference only, availability unverified')
+        print('   ', text, '·', basis, '·', prefs['services'].get(key, 'keep'), '·',
               REASONS[item['reason']][0 if zh else 1])
         if item['target']:
             print('    →', item['target'], f"({item['target_region']})")
@@ -184,9 +197,18 @@ def show_watch(rows, zh):
         print('暂无近期业务检查结果，见 A → 8。' if zh else 'No recent service checks. See A → 8.')
 
 
+def warn_shared(entries, zh):
+    involved = {entry.split(',')[1] for entry in entries}
+    hosts = sorted({h for p in PROFILES.values() for h in p.shared if h in involved})
+    if hosts:
+        print('共享接口，其他应用和设备访问这些域名也会受影响。' if zh else
+              'Shared endpoints affect other apps and devices using these hosts.')
+        print('   ', ', '.join(hosts))
+
+
 def review(args, catalog, prefs, operation):
     snapshot, facts = adapter.inspect(args.router)
-    results = show(args, facts, catalog, prefs)
+    results = show(args, facts, catalog, prefs, inspect=operation == 'status')
     if operation == 'status':
         return
     if operation == 'restore':
@@ -226,13 +248,14 @@ def review(args, catalog, prefs, operation):
     if entries == snapshot['managed']:
         print('unchanged')
         return
+    warn_shared(set(entries) ^ set(snapshot['managed']), args.lang == 'zh-CN')
     print('仅更改上列分流，热加载并核验。失败尝试回退。菜单 6 可恢复上一版。'
           if args.lang == 'zh-CN' else 'Reload and verify the rules above. Attempt rollback on failure. Menu 6 restores one generation.')
     if prompt('输入 APPLY 确认，其他输入取消 / Type APPLY to confirm > ') != 'APPLY':
         return
     check(settings(args) == (catalog, prefs), 'settings changed')
     if operation != 'restore':
-        check(plan(catalog, prefs, facts, dt.date.today(), sources=SOURCES) == results, 'plan expired')
+        check(decisions_for(facts, catalog, prefs) == results, 'plan expired')
     adapter.commit(args.router, snapshot, entries, operation == 'restore')
     print('应用并回读成功 / Applied and verified')
 
@@ -240,13 +263,16 @@ def review(args, catalog, prefs, operation):
 def customize(args, catalog, prefs):
     print('地区代码 / Regions', ' '.join(catalog['aliases']))
     updated = {'version': 1, 'services': {}}
-    for key in SOURCES:
+    for key in TITLES:
         old = prefs['services'].get(key, 'keep')
         print(TITLES[key], old)
-        answer = prompt('保留 Enter，跟随原策略 keep，推荐 recommend，或按优先级填地区代码 / Enter, keep, recommend or codes (SG,JP) > ').strip()
+        if key in EXPLICIT_ONLY:
+            answer = prompt('仅按明确偏好。回车保留，keep 不改，或按顺序填地区代码 / Enter, keep or codes (SG,JP) > ').strip()
+        else:
+            answer = prompt('保留 Enter，跟随原策略 keep，推荐 recommend，或按优先级填地区代码 / Enter, keep, recommend or codes (SG,JP) > ').strip()
         updated['services'][key] = (old if not answer else answer if answer in ('keep', 'recommend')
                                    else [x.strip().upper() for x in answer.split(',')])
-    validate(catalog, updated, sources=SOURCES)
+    validate(catalog, updated, sources=SOURCES, explicit_only=EXPLICIT_ONLY)
     print(PREFS, updated['services'])
     if prompt('只保存偏好到本机 / SAVE preferences locally > ') == 'SAVE':
         check(settings(args) == (catalog, prefs), 'settings changed')

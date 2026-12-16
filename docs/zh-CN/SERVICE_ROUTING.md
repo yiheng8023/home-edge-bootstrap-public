@@ -11,13 +11,13 @@
 在电脑上打开完整源码目录的引导器，按 **A**。需要 Python 3.9 或更新版本，无需安装第三方 Python 包。已有独立代理的优先级和设置保持不变。核验路由器实际效果时，请区分设备直经网关的请求和已被本机代理接管的请求。
 
 1. **4 只读检查**。输入已验证 SSH 身份的 `user@router`。工具读取当前服务规则、可用性和组成员。前端、API 和资源域名可能分流不同。出现持久与运行规则不一致、无法确认规则顺序或既有 `Edge-*` 管理时，先检查原配置，工具不会接管。无需 SSH 的本机操作可直接选 2 或 5。
-2. **2 设置偏好**。每个服务可选 `keep` 保留当前分流、`recommend` 查看建议，或按顺序输入允许的地区代码，例如 `SG,JP`。回车沿用原值，输入 `SAVE` 才写入本机。无偏好文件时各服务均可查看建议，已有文件省略的服务按 `keep` 处理。
+2. **2 设置偏好**。可选 `keep` 保留当前分流，或按顺序输入地区代码，例如 `SG,JP`。有独立地区资料的服务也可选 `recommend`，无偏好文件时默认使用该项。其余服务和已有文件省略的服务按 `keep` 处理。回车沿用原值，输入 `SAVE` 才写入本机。
 3. **5 联网复核**。逐一核对下面的官方来源和增减项，确认后输入 `SAVE`，每家单独保存。仅更新已覆盖的地区，下载或解析失败保留旧日期。超过 90 天或日期在未来时暂停该服务推荐。地区表没有列出、未覆盖或没有可辨识候选时，不会擅自改到其他地区。
 4. **1 审查并应用**。按当前设备重新找组和节点，优先保留符合偏好的现有规则，再看同地区组和单节点。混合、循环、未知成员以及离线线路不会作为可靠的地区候选。延迟仅参与排序。检查服务、目标和具体域名后输入大写 `APPLY` 才写入，其他输入取消。一次只选一个服务。**3** 或 **0** 返回。**H** 查看文档位置，**L** 切换语言。
 5. **6 恢复上一版**。只恢复本工具上一次修改前的受管规则，需再次确认。原目标已消失或规则被外部改写时停止。中断或报错后先选 4 核对，遇到 `recovery_required` 请检查设备上的保留现场，勿重复写入。
 6. **7 移除单项服务覆盖**。输入 `APPLY` 后恢复下层规则。偏好中的 `keep` 会跳过变更，不会自动保存快照。若要更换规则管理工具，请先逐项移除这些覆盖。
 
-换电脑时只需带走 `~/.config/home-edge-bootstrap/routes.json`，Windows 的 `~` 表示用户主目录。该文件优先于可选的站点偏好，内容示例为 `{"version":1,"services":{"openai":"recommend","anthropic":["SG","JP"],"gemini":"keep"}}`。无需复制订阅、控制器凭据、节点名或旧设备状态。换路由器先完成受支持的项目安装并核对 SSH 主机身份。换订阅后再选 4、1，旧节点或地区不存在时保留原配置并提示复核。新偏好不会在后台定时应用。订阅自动更新另行管理，合并时拒绝移除规则直接引用的节点或清空原本有成员的 URL 测试组、故障转移组。
+换电脑时只需带走 `~/.config/home-edge-bootstrap/routes.json`，Windows 的 `~` 表示用户主目录。该文件优先于可选的站点偏好，内容示例为 `{"version":1,"services":{"openai":"recommend","anthropic":["SG","JP"],"gemini":"keep","antigravity":"keep"}}`。无需复制订阅、控制器凭据、节点名或旧设备状态。换路由器先完成受支持的项目安装并核对 SSH 主机身份。换订阅后再选 4、1，旧节点或地区不存在时保留原配置并提示复核。新偏好不会在后台定时应用。订阅自动更新另行管理，合并时拒绝移除规则直接引用的节点或清空原本有成员的 URL 测试组、故障转移组。
 
 在项目根目录也可运行以下命令。Windows 可将 `python3` 换成 `python`。默认只读，`--review` 和 `--restore` 仍需交互确认。使用 `--preferences 文件` 或 `--catalog 文件` 可显式选择本地资料。
 
@@ -29,6 +29,19 @@ python3 -B scripts/service-routes.py --check-regions
 地区资料来自 [OpenAI](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)、[Anthropic](https://www.anthropic.com/legal/supported-regions) 和 [Gemini 网页版](https://support.google.com/gemini/answer/13575153?hl=en)。项目仅维护 `config/service-regions.json` 覆盖的部分地区。每个服务使用随附资料和本机 `regions.json` 中复核日期较新的记录，同日以本机为准。名称和旗帜只能提示地区，实际位置、产品、账户资格和厂商规则仍需分别确认。请用本人账号验证登录、发送及收到回复。工具不读取浏览器登录状态，也不代发消息。
 
 当前写入适配器要求已部署本项目的 Merlin、ShellCrash、规则模式内核、原生校验、控制器、jq 和 OpenSSL。仅支持标准块状规则列表。它只在首部维护自己的域名块，不改系统代理、既有选择器或其他域名。Gemini 覆盖指定前后端，不接管 Google 共用登录。Claude 包含 `claudeusercontent.com`。受管规则会优先于下方旧规则。热加载可能短暂影响连接，应用前需准备恢复通道。发现设备、规则、选择或成员已变化时停止，校验失败尝试回退。下文的独立服务组和健康探测需另外启用，勿同时用多个工具管理同一服务。
+
+### 网页正常，桌面端却登录失败或加载不出模型
+
+**A → 4** 分别核对持久和运行配置里首条匹配的规则。Antigravity 单独检查七个精确域名。Gemini 网页能用，仍需核对桌面端的账号和模型请求。项目选取了实测相关的部分端点，完整网络要求见[厂商说明](https://antigravity.google/docs/business/networking/)。看到 EOF 时，连接可能在收到 HTTP 响应前就已断开。
+
+| 阶段 | 按检查顺序排列的域名 |
+|---|---|
+| 账号和套餐 | `oauth2.googleapis.com`、`www.googleapis.com`、`businessaicode.googleapis.com` |
+| 模型列表与通信 | `daily-cloudcode-pa.googleapis.com`、`cloudcode-pa.googleapis.com`、`aicode.googleapis.com`、`jetski-webchannel.googleapis.com` |
+
+1. 保留登录状态，对比网关和独立代理这两条路径。把[可选观察示例](../../config/service-watch.antigravity.example.json)中的代理地址改成要检查的入口，用新的输出文件执行 `yamlbridge service-watch config/service-watch.antigravity.example.json client-check.json`。匿名请求只检查 HTTPS 是否有响应。要加入已有观察配置，先检查两个服务条目，再合并并核对下文的请求数和总时长上限。两份示例合计 13 次请求，每次设 6 秒可以满足预算。
+2. 需要方案时，在 **A → 2** 为 Antigravity 填写自己确认的地区代码和顺序。项目没有它的独立地区表，支持状态保留为未知，**A → 5** 不会套用 Gemini 的名单。在 **A → 1** 逐项核对后再确认。OAuth 和 `www.googleapis.com` 是共享接口，同网其他应用也可能受影响。此方案不接管 Google 搜索、Play 或整个 `googleapis.com` 后缀。
+3. 检查账号信息、模型列表，再用 **A → C** 核对完整回复。已有同地区组符合偏好且选中路径健康时，备用成员暂时离线仍可保留原组。新选组仍需全员可用。已符合要求的外部规则继续由原工具管理。此配置不会开启自动换线或新增定时任务。
 
 ### 怎么确认重启后仍走原来的线路
 

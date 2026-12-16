@@ -19,6 +19,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 import route_merlin as adapter
 import route_policy as policy
+from route_profiles import EXPLICIT_ONLY, PROFILES
 import route_regions as regions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,6 +115,29 @@ class Review(unittest.TestCase):
         self.catalog = regions.refresh(self.catalog, 'openai', TODAY, lambda _: {'SG'})
         self.assertEqual(self.decision()['target'], 'Pool')
 
+    def test_idle_failure_preserves_only_an_aligned_healthy_single_region_path(self):
+        nodes = self.data['nodes']
+        nodes['Singapore backup'] = dict(type='Http', alive=False)
+        nodes['Pool']['all'].append('Singapore backup')
+        # A new route still requires every candidate member to be available.
+        self.assertEqual(self.decision()['target'], 'SG [AI]')
+        self.data['overlay'] = [r + ',Pool' for r in adapter.profile('openai')]
+        self.data['rules'] = [['DomainSuffix', h, 'Pool'] for h in PROFILES['openai'].hosts]
+        self.assertEqual(self.decision()['reason'], 'already_aligned')
+        self.prefs['services']['openai'] = ['JP', 'SG']
+        self.assertEqual(self.decision()['target_region'], 'JP')
+        nodes['🇯🇵 Tokyo']['alive'] = False
+        self.assertEqual(self.decision()['reason'], 'already_aligned')
+        nodes['Pool']['now'] = 'Singapore backup'
+        self.assertEqual(self.decision()['target'], 'SG [AI]')
+        nodes['Pool']['now'] = 'SG [AI]'
+        nodes['Pool']['alive'] = False
+        self.assertEqual(self.decision()['target'], 'SG [AI]')
+        nodes['Pool']['alive'] = True
+        for name in ('🇯🇵 Tokyo', 'unknown', 'Edge-SG', 'Pool'):
+            nodes['Pool']['all'] = ['SG [AI]', name]
+            self.assertEqual(self.decision()['target'], 'SG [AI]', name)
+
     def test_policy_accepts_another_service_only_from_its_host(self):
         source = 'https://example.org/regions'
         item = dict(self.catalog['services']['openai'], source=source)
@@ -170,13 +194,106 @@ class Review(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(sys, 'argv', ['service-routes.py', '--menu']), \
                 mock.patch.object(adapter, 'remote', side_effect=AssertionError('unexpected SSH')), \
-                mock.patch.dict(CLI['main'].__globals__, prompt=mock.Mock(side_effect=['C','1','y','n','','0']),
+                mock.patch.dict(CLI['main'].__globals__, prompt=mock.Mock(side_effect=['C','1','y','n','','y','0']),
                                 settings=mock.Mock(side_effect=AssertionError('unexpected settings read')),
                                 save=mock.Mock(side_effect=AssertionError('unexpected disk write'))), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(CLI['main'](), 1)
         self.assertIn('client_report=manual path=gateway', out.getvalue())
-        self.assertIn('openai=pass anthropic=fail gemini=skipped', out.getvalue())
+        self.assertIn('openai=pass anthropic=fail gemini=skipped antigravity=pass', out.getvalue())
+
+    def test_client_boundaries_and_transport_example(self):
+        self.assertEqual(set(PROFILES), regions.SOURCES.keys() | set(EXPLICIT_ONLY))
+        self.assertTrue(set(EXPLICIT_ONLY).isdisjoint(regions.SOURCES))
+        prefixes = [r for key in PROFILES for r in adapter.profile(key)]
+        self.assertLessEqual(len(prefixes), 32)
+        self.assertEqual(len(prefixes), len({r.split(',')[1] for r in prefixes}))
+        for spec in PROFILES.values():
+            self.assertTrue(set(spec.shared) <= set(spec.hosts))
+        required = {'oauth2', 'www', 'daily-cloudcode-pa', 'cloudcode-pa', 'businessaicode',
+                    'aicode', 'jetski-webchannel'}
+        self.assertEqual(set(adapter.profile('antigravity')),
+                         {'DOMAIN,' + h + '.googleapis.com' for h in required})
+        self.assertEqual(len(adapter.profile('gemini')), 6)
+        self.assertTrue(set(adapter.profile('gemini')).isdisjoint(adapter.profile('antigravity')))
+        definition = CLI['load'](ROOT / 'config/service-watch.antigravity.example.json')
+        hosts = [h for row in definition['services'] for h in [row['host'], *row['dependencies']]]
+        self.assertCountEqual(hosts, PROFILES['antigravity'].hosts)
+        self.assertTrue(all(len(r['dependencies']) <= 3 for r in definition['services']))
+        self.assertLessEqual(len(hosts) * definition['timeout_sec'], 90)
+        self.assertEqual(len(hosts), len(set(hosts)))
+
+    def test_explicit_only_never_inherits_provider_policy(self):
+        def decide():
+            return policy.plan(self.catalog, self.prefs, adapter.normalize(self.data), TODAY,
+                               sources=regions.SOURCES, explicit_only=EXPLICIT_ONLY)['antigravity']
+        self.assertEqual(decide()['reason'], 'keep')
+        for bad in ('recommend', 'auto', [], ['XX'], ['SG', 'SG']):
+            self.prefs['services']['antigravity'] = bad
+            with self.assertRaises(ValueError):
+                decide()
+        self.prefs['services']['antigravity'] = ['SG', 'JP']
+        self.catalog['services']['gemini'].update(listed=['HK'], unlisted=['JP','SG'], reviewed='2020-01-01')
+        item = decide()
+        self.assertEqual((item['target'], item['support'], item['reviewed']), ('Pool', 'unknown', None))
+        self.data['nodes']['SG [AI]']['alive'] = False
+        self.assertEqual(decide()['target'], '🇯🇵 Tokyo')
+        self.data['nodes']['🇯🇵 Tokyo']['alive'] = False
+        self.assertEqual(decide()['reason'], 'no_candidate')
+        with self.assertRaises(ValueError):
+            policy.validate(self.catalog, self.prefs, sources=regions.SOURCES, explicit_only=('gemini',))
+
+    def test_account_and_model_routes_preserve_unmanaged_inputs(self):
+        self.prefs['services']['antigravity'] = ['SG']
+        def decision():
+            return CLI['decisions_for'](adapter.normalize(self.data), self.catalog, self.prefs)['antigravity']
+        self.data['overlay'] = [r + ',Pool' for r in adapter.profile('antigravity')]
+        self.data['rules'] = [['Domain', h, 'Pool'] for h in PROFILES['antigravity'].hosts] + self.data['rules']
+        self.assertEqual(decision()['reason'], 'already_aligned')
+        self.assertIsNone(decision()['target'])
+        self.data['overlay'].insert(0, 'DOMAIN-SUFFIX,googleapis.com,Manual')
+        self.assertEqual(decision()['reason'], 'drift')
+        self.data['rules'].insert(0, ['RuleSet', 'provider', 'Pool'])
+        self.assertEqual(decision()['reason'], 'unresolved')
+        self.data['rules'].pop(0)
+        self.data['overlay'] = []
+        self.data['rules'][0][-1] = 'Manual'
+        self.assertEqual(decision()['state'], 'split')
+        self.assertEqual(decision()['endpoints']['oauth2.googleapis.com'], ('Manual', 'HK'))
+        self.data['nodes']['Edge-protected'] = self.data['nodes']['Manual']
+        self.data['rules'][0][-1] = 'Edge-protected'
+        self.assertEqual(decision()['reason'], 'managed_elsewhere')
+
+    def test_status_compares_stored_and_live_routes_even_if_unresolved(self):
+        self.data['overlay'] = ['DOMAIN,oauth2.googleapis.com,Pool',
+                                'DOMAIN,www.googleapis.com,unknown-marker']
+        self.data['rules'] = [['Domain', 'oauth2.googleapis.com', 'Manual'], ['RuleSet', 'opaque', 'Pool']]
+        args = SimpleNamespace(lang='en', router='demo@example.invalid', preferences=None)
+        out = io.StringIO()
+        with mock.patch.object(adapter, 'inspect', return_value=(self.data, adapter.normalize(self.data))), \
+                mock.patch.object(adapter, 'commit') as commit, contextlib.redirect_stdout(out):
+            CLI['review'](args, self.catalog, self.prefs, 'status')
+            commit.assert_not_called()
+        result = out.getvalue()
+        self.assertIn('oauth2.googleapis.com   Pool → Manual', result)
+        self.assertIn('www.googleapis.com   ? → ?', result)
+        self.assertNotIn('unknown-marker', result)
+        for host in PROFILES['antigravity'].hosts:
+            self.assertIn(host, result)
+
+    def test_shared_endpoints_review_and_cancel(self):
+        self.prefs['services']['antigravity'] = ['SG']
+        args = SimpleNamespace(lang='en', router='demo@example.invalid', preferences=None)
+        out = io.StringIO()
+        with mock.patch.object(adapter, 'inspect', return_value=(self.data, adapter.normalize(self.data))), \
+                mock.patch.object(adapter, 'commit') as commit, contextlib.redirect_stdout(out), \
+                mock.patch.dict(CLI['review'].__globals__, prompt=mock.Mock(side_effect=['4', 'cancel'])):
+            CLI['review'](args, self.catalog, self.prefs, 'apply')
+            commit.assert_not_called()
+        self.assertIn('Shared endpoints affect other apps', out.getvalue())
+        for host in PROFILES['antigravity'].hosts:
+            self.assertIn('DOMAIN,' + host, out.getvalue())
+        self.assertNotIn('DOMAIN-SUFFIX,googleapis.com', out.getvalue())
 
     def test_board_evidence_only(self):
         probe = ROOT / 'adapters/openwrt/board.py'
@@ -367,7 +484,7 @@ class Transactions(unittest.TestCase):
 
             def proposal(data, edit):
                 return dict(action='apply', snapshot_hash=data['snapshot_hash'], rules=adapter.changes(data, edit),
-                            allow=[p for k in adapter.DOMAINS for p in adapter.profile(k)])
+                            allow=[p for k in PROFILES for p in adapter.profile(k)])
 
             # Observation must work even when there is no controller or deployed
             # rule set. An observer can only return the bounded public fields.
@@ -412,6 +529,14 @@ class Transactions(unittest.TestCase):
                                '  - DOMAIN,other.example.org,Other\n')
             self.assertEqual(inspect()['overlay'], ['DOMAIN,api.openai.com,Pool',
                                                     'DOMAIN-SUFFIX,anthropic.com,Manual'])
+            overlay.write_text('  - DOMAIN-SUFFIX,googleapis.com,Manual\n'
+                               '  - DOMAIN,oauth2.googleapis.com,Pool\n'
+                               '  - DOMAIN,daily-cloudcode-pa.googleapis.com,Pool\n'
+                               '  - DOMAIN,play.googleapis.com,Other\n'
+                               '  - DOMAIN,notopenai.com,Other\n')
+            self.assertEqual(inspect()['overlay'], ['DOMAIN-SUFFIX,googleapis.com,Manual',
+                                                    'DOMAIN,oauth2.googleapis.com,Pool',
+                                                    'DOMAIN,daily-cloudcode-pa.googleapis.com,Pool'])
             overlay.write_text('# unrelated\n')
             one = proposal(inspect(), {'anthropic': 'Pool'})
             (root / 'fail').touch()
@@ -427,6 +552,16 @@ class Transactions(unittest.TestCase):
             readback = inspect()
             self.assertEqual(readback['previous'], one['rules'])
             execute(dict(two, action='restore', snapshot_hash=readback['snapshot_hash'], rules=one['rules']))
+            self.assertEqual(inspect()['managed'], one['rules'])
+            prior = inspect()
+            combined = proposal(prior, {'gemini': 'Manual', 'antigravity': 'Pool'})
+            execute(combined)
+            both = inspect()
+            self.assertEqual(adapter.normalize(both)['services']['antigravity']['state'], 'aligned')
+            self.assertEqual(both['managed'], combined['rules'])
+            self.assertEqual(both['previous'], one['rules'])
+            self.assertTrue(overlay.read_text().endswith('# unrelated\n'))
+            execute(dict(combined, action='restore', snapshot_hash=both['snapshot_hash'], rules=one['rules']))
             self.assertEqual(inspect()['managed'], one['rules'])
             execute(dict(one, snapshot_hash=inspect()['snapshot_hash'], rules=[]))
             self.assertEqual(overlay.read_text(), '# unrelated\n')

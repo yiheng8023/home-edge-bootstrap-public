@@ -35,6 +35,7 @@ config/mihomo-overlay.yaml
 config/service-regions.json
 config/project-github.txt
 config/service-watch.example.json
+config/service-watch.antigravity.example.json
 config/policy.env
 config/public-release-files.txt
 config/sbom.json

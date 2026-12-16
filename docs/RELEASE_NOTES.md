@@ -4,6 +4,8 @@
 
 ## v0.1.18 (2026-12-17)
 
+- **Check Antigravity independently.** Compare stored and active routes for seven hosts. A routing proposal requires an explicit region preference and warns about shared hosts before confirmation. A healthy, aligned single-region group stays in place when an idle member is down.
+
 - **Report dashboard configuration once.** Shell and PowerShell diagnostics share the adapter that reconciles controller and configuration evidence. Client reachability remains a separate check.
 - **Check capabilities before automatic selection.** PLAN reads controller identity, rule mode and inline node identities. Binding requires an authorized reload, fresh instances, consistent settings and preserved manual choices. Missing capabilities leave observation and manual control available. Restart or external reload requires a new binding.
 - **Reduce router storage.** The host packages the Merlin adapter's file list. Tests, documentation, build tools and local caches stay on the host. The router retains runtime, verification, maintenance and recovery files.
