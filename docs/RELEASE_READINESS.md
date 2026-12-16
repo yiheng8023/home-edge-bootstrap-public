@@ -21,6 +21,10 @@ data, third-party license materials, archive-content review, host-platform execu
 release-specific SBOM and manifest. Those checks apply to the concrete artifact, not to source-tree
 readiness alone.
 
+## v0.1.18 limited distribution contract
+
+Check release files, runtime capabilities and device state separately. Verify the core against the source lock, download and expanded digests, licenses and complete source. Check the deployment archive against the adapter list plus license and provenance, allowing only explicitly requested runtime files. Exercise ready, deferred and error results. Verify binding before and after reload, invalidation after external reload and manual selection preservation. OpenWrt coverage remains limited to local board exports. Earlier contracts describe their respective versions.
+
 ## v0.1.17 limited distribution contract
 
 Retain v0.1.15 acceptance checks. Exercise proxy refusals, invalid caches, scheduler exit codes, nested managed groups, persisted domain priority and region page changes. Keep manual client outcomes separate from anonymous checks. OpenWrt coverage is limited to local board exports. Device writes and restart tests require separate evidence.

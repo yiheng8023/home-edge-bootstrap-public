@@ -56,8 +56,28 @@ ssh_command="${HOME_EDGE_SSH_COMMAND:-ssh}"
 ssh_opts="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=$ssh_timeout -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes}"
 repo=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 bundle_dir="${DEPLOY_BUNDLE_DIR:-$repo/bundle}"
-archive_items="README.md README.zh-CN.md bootstrap.sh adapters config docs scripts tools"
-[ "$include_bundle" = "1" ] && archive_items="$archive_items bundle"
+bundle_items="mihomo-linux-arm64 ShellCrash.tar.gz SHA256SUMS"
+if [ -f "$bundle_dir/MANIFEST.json" ]; then bundle_items="$bundle_items MANIFEST.json"; fi
+# Ship only adapter-owned runtime files. Host tools, caches and local settings
+# stay on the host, even when they are present under a project directory.
+router_files="$repo/adapters/merlin/router-files.txt"
+[ -s "$router_files" ] && [ ! -L "$router_files" ] || { echo "deploy-merlin: router manifest missing" >&2; exit 1; }
+set --
+while IFS= read -r item || [ -n "$item" ]; do
+  case "$item" in ''|*[!a-zA-Z0-9_./-]*|*..*|*/.*|*//*|*.local) echo "deploy-merlin: invalid router file" >&2; exit 1 ;; esac
+  case "$item" in bootstrap.sh|adapters/merlin/*.sh|config/policy.env|scripts/*.sh|scripts/*.jq|scripts/*.js) ;;
+    *) echo "deploy-merlin: unsupported router file" >&2; exit 1 ;;
+  esac
+  [ -s "$repo/$item" ] && [ -f "$repo/$item" ] || { echo "deploy-merlin: missing $item" >&2; exit 1; }
+  part="$item"
+  while :; do
+    [ ! -L "$repo/$part" ] || { echo "deploy-merlin: linked router file" >&2; exit 1; }
+    case "$part" in */*) part=${part%/*} ;; *) break ;; esac
+  done
+  set -- "$@" "$item"
+done <"$router_files"
+[ "$#" -gt 0 ] || exit 1
+if [ -f "$repo/LICENSE" ] && [ ! -L "$repo/LICENSE" ]; then set -- "$@" LICENSE; fi
 deploy_stage=""
 cleanup_host_stage() {
   [ -z "$deploy_stage" ] || rm -rf "$deploy_stage"
@@ -80,7 +100,7 @@ esac
 host_bundle_verified=0
 runtime_payload_bytes=0
 runtime_space_required_kib=0
-if [ "$runtime_install" = "1" ]; then
+if [ "$runtime_install" = "1" ] || [ "$include_bundle" = "1" ]; then
   [ -d "$bundle_dir" ] || {
     echo "deploy-merlin: bundle directory not found: $bundle_dir" >&2
     exit 1
@@ -90,8 +110,12 @@ if [ "$runtime_install" = "1" ]; then
     exit 1
   }
   host_bundle_verified=1
-  for bundle_file in "$bundle_dir"/*; do
-    [ -f "$bundle_file" ] || continue
+  for bundle_item in $bundle_items; do
+    bundle_file="$bundle_dir/$bundle_item"
+    [ -f "$bundle_file" ] && [ ! -L "$bundle_file" ] || {
+      echo "deploy-merlin: expected a regular bundle file: $bundle_item" >&2
+      exit 1
+    }
     bundle_file_bytes=$(wc -c <"$bundle_file" | tr -d ' ')
     case "$bundle_file_bytes" in
       ""|*[!0-9]*) echo "deploy-merlin: cannot determine runtime bundle size" >&2; exit 1 ;;
@@ -282,6 +306,7 @@ cleanup_first_install_active_state() {
     home-edge-configure-service-rules.sh \
     home-edge-service-health.sh \
     home-edge-configure-service-health.sh \
+    home-edge-scheduled-ready.sh \
     home-edge-service-health-preflight.sh
   do
     rm -f "/jffs/scripts/$active_file" 2>/dev/null || true
@@ -380,9 +405,13 @@ tmp_parent=${TMPDIR:-/tmp}
 deploy_stage=$(mktemp -d "${tmp_parent%/}/home-edge-deploy-stage.XXXXXX") || exit 1
 mkdir "$deploy_stage/source"
 # shellcheck disable=SC2086
-tar -C "$repo" -cf "$deploy_stage/source.tar" $archive_items || exit $?
+COPYFILE_DISABLE=1 tar -C "$repo" -cf "$deploy_stage/source.tar" "$@" || exit $?
 tar -C "$deploy_stage/source" -xf "$deploy_stage/source.tar" || exit $?
 rm "$deploy_stage/source.tar"
+if [ "$include_bundle" = 1 ]; then
+  mkdir "$deploy_stage/source/bundle" || exit 1
+  for item in $bundle_items; do cp "$bundle_dir/$item" "$deploy_stage/source/bundle/$item" || exit 1; done
+fi
 sh "$repo/scripts/new-deployment-provenance.sh" "$deploy_stage/source" "$repo" || exit 1
 [ -s "$deploy_stage/source/DEPLOYMENT-CONTENT-SHA256SUMS" ] || { echo "deploy-merlin: provenance generation failed" >&2; exit 1; }
 send_archive_script() {
@@ -467,6 +496,7 @@ cleanup_first_install_active_state() {
     home-edge-configure-service-rules.sh \
     home-edge-service-health.sh \
     home-edge-configure-service-health.sh \
+    home-edge-scheduled-ready.sh \
     home-edge-service-health-preflight.sh
   do
     rm -f "/jffs/scripts/$active_file" 2>/dev/null || true
@@ -555,7 +585,7 @@ echo "runtime_deploy_state=applied"
 '
   runtime_script=$(printf '%s' "$runtime_script" |
     sed "s#__REMOTE_DIR__#$remote_dir#g; s#__REPLACE_RUNTIME__#$replace_runtime#g; s#__REPLACE_CORE__#$replace_core#g")
-  if tar -C "$bundle_dir" -czf "$deploy_stage/runtime.tgz" . &&
+  if COPYFILE_DISABLE=1 tar -C "$bundle_dir" -czf "$deploy_stage/runtime.tgz" $bundle_items &&
     send_archive_script "$runtime_script" "$deploy_stage/runtime.tgz"; then
     :
   else

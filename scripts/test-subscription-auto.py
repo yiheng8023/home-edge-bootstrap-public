@@ -113,6 +113,9 @@ class Fixture:
         self.env['PATH']=str(r)+os.pathsep+os.environ['PATH']
         (r/'shellcrash/configs').mkdir(parents=True)
         self.main=subprocess.Popen([str(r/'core'),'main'],env=self.env,start_new_session=True)
+        # A platform without Merlin utilities can implement the same interface.
+        (r/'readiness').write_text('#!/bin/sh\n[ "$1" = --scheduled-ready ] || exit 2\nexit "${F_READY_STATUS:-0}"\n')
+        self.env['HOME_EDGE_SCHEDULED_READY']=str(r/'readiness')
         self.env['SUBSCRIPTION_CORE_PID']=str(self.main.pid)
         time.sleep(.15)
         self.seed_choices()
@@ -310,6 +313,12 @@ def main():
                 assert actual['proxy-groups'][0]==f.before['proxy-groups'][0]
                 assert json.loads((f.root/'api-state.json').read_text())['choices']=={'Main':'Manual','Manual':'A' if scenario=='manual_switch_after_reload' else 'B'}
                 if scenario=='cooldown':
+                    previous=f.status()
+                    deferred=f.run('--tick',F_READY_STATUS='75')
+                    assert deferred.returncode==0 and 'subscription_auto=deferred' in deferred.stdout
+                    for overrides in ({'F_READY_STATUS':'3'},{'HOME_EDGE_SCHEDULED_READY':str(f.root/'missing')}):
+                        assert f.run('--tick',**overrides).returncode!=0
+                    assert f.status()==previous
                     again=f.run('--tick',F_HEALTH_BAD='1');assert again.returncode==0 and 'cooldown' in again.stdout
                 if scenario=='demand_trigger':
                     # A sustained health collapse before the daily deadline may refresh.

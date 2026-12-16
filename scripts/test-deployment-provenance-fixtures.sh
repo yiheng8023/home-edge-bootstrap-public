@@ -29,6 +29,7 @@ printf '%s\n' '#!/bin/sh' 'echo configure-service-rules' >"$stage/scripts/config
 printf '%s\n' '#!/bin/sh' 'echo service-health' >"$stage/scripts/service-health.sh"
 printf '%s\n' '#!/bin/sh' 'echo configure-service-health' >"$stage/scripts/configure-service-health.sh"
 printf '%s\n' '#!/bin/sh' 'echo service-health-preflight' >"$stage/adapters/merlin/service-health-preflight.sh"
+printf '%s\n' '#!/bin/sh' 'echo scheduled-ready' >"$stage/adapters/merlin/scheduled-ready.sh"
 printf '%s\n' '#!/bin/sh' 'echo prefetch-data' >"$stage/scripts/prefetch-shellcrash-data.sh"
 printf '%s\n' '#!/bin/sh' 'echo start-shellcrash' >"$stage/scripts/start-shellcrash-at-boot.sh"
 printf '%s\n' 'HEAL_DRY_RUN=1' >"$stage/config/policy.env"
@@ -44,6 +45,7 @@ cp "$stage/scripts/configure-shellcrash-service-rules.sh" "$active/home-edge-con
 cp "$stage/scripts/service-health.sh" "$active/home-edge-service-health.sh"
 cp "$stage/scripts/configure-service-health.sh" "$active/home-edge-configure-service-health.sh"
 cp "$stage/adapters/merlin/service-health-preflight.sh" "$active/home-edge-service-health-preflight.sh"
+cp "$stage/adapters/merlin/scheduled-ready.sh" "$active/home-edge-scheduled-ready.sh"
 cp "$stage/scripts/prefetch-shellcrash-data.sh" "$active/home-edge-prefetch-shellcrash-data.sh"
 cp "$stage/scripts/start-shellcrash-at-boot.sh" "$active/home-edge-start-shellcrash.sh"
 cp "$stage/config/policy.env" "$active/home-edge-policy.env"
@@ -155,9 +157,9 @@ missing_boot_helper_output=$(HOME_EDGE_INSTALL_DIR="$stage" HOME_EDGE_ROUTER_SCR
 printf '%s\n' "$missing_boot_helper_output" | grep -q '^deployment_provenance_state=drift$' || fail "missing deployed ShellCrash boot helper was not reported as drift"
 cp "$stage/scripts/start-shellcrash-at-boot.sh" "$active/home-edge-start-shellcrash.sh"
 
-for service_helper in service-health configure-service-health service-health-preflight; do
+for service_helper in service-health configure-service-health service-health-preflight scheduled-ready; do
   case "$service_helper" in
-    service-health-preflight) service_source="$stage/adapters/merlin/$service_helper.sh" ;;
+    scheduled-ready|service-health-preflight) service_source="$stage/adapters/merlin/$service_helper.sh" ;;
     *) service_source="$stage/scripts/$service_helper.sh" ;;
   esac
   service_active="$active/home-edge-$service_helper.sh"

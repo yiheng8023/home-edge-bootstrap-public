@@ -78,17 +78,13 @@ flowchart LR
 | `http-proxy-observe` | Profile plus an explicit loopback/private IP HTTP/S proxy URL; no core, runtime config, node graph or router needed | `route_binding=proxy_endpoint_only`, `egress_bound=false`, `frontend_only`; no automatic selection or recovery API |
 | `mihomo-isolated` (default for the legacy probe request) | Concrete node, source configuration, Linux core and verified bypass conditions | May provide bounded named-egress evidence; production control still belongs to the separately authorized Mihomo driver |
 
-That driver's automatic-control evidence has an additional concrete gate: a controlled-reload
-receipt referenced by `loaded_binding_file`. The current binding supports **Mihomo v1.19.34 inline
-proxy instances only**. It records the source-file digest, core identity, canonical `GET /configs`
-digest and live inline node instance IDs after one confirmed reload; later checks require their
-continuity. Instance IDs are continuity tokens, not hashes of node parameters. Missing/stale receipts,
-instance drift, source/core/general-setting changes or another core version reduce the driver to
-observe-only/unknown. Restart or external reload requires a new explicitly controlled binding, not
-automatic reconstruction from matching names or files. `proxy-providers` cannot authorize automatic
-control under this binding; `rule-providers` are permitted because their targets remain in static
-rules, subject to the other ownership checks. This is not a universal loaded-configuration API or an
-account-availability proof, and it does not upgrade the independently pinned offline core payload.
+Automatic selection requires a valid receipt at `loaded_binding_file`. The Mihomo adapter reads controller identity, rule mode, general settings and unique inline node IDs. An explicit controlled reload must replace the instances, preserve manual choices and match the expected source and core. Restart, external reload, missing evidence or drift leave observation available pending a new binding. The binding excludes `proxy-providers`. Static target and ownership checks still apply to `rule-providers`.
+
+### Device resources and startup
+
+The host builds the router kit and its checksums from `adapters/merlin/router-files.txt`. Tests, docs, compilation and archive production stay on the host. The device receives runtime and recovery files, provenance and the applicable license. Runtime payloads require a separate explicit request. Another device adapter supplies its own inventory, read-only readiness check, changes and recovery behavior.
+
+Schedulers call the adapter’s `--scheduled-ready` interface. Exit 0 permits work, 75 defers until another tick and any other error stops that run. The Merlin adapter reuses firmware startup, timers and time services. It waits for native startup first and only attempts a read-only time comparison when the firmware reports a zero sync flag. Recovery and manual paths stay available. See [subscription automation](SUBSCRIPTION_AUTOMATION.md).
 
 The protocol observer is an actual standalone CLI observation path. It submits its result to the
 same policy with fixed observe mode and observation-only capabilities; `policy_action` and

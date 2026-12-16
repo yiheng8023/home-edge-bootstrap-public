@@ -352,6 +352,7 @@ $Payloads = @{
   "shellcrash" = Join-Path $PayloadRoot "ShellCrash.tar.gz"
 }
 foreach ($Component in @($Mihomo, $ShellCrash)) {
+  if ([string]$Component.version -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9.+_-]{0,95}\z') { throw "invalid component version" }
   $Payload = $Payloads[[string]$Component.id]
   if (-not (Test-Path -LiteralPath $Payload -PathType Leaf)) { throw "payload missing: $($Component.id)" }
   if ((Get-Sha256 $Payload) -cne [string]$Component.payload_sha256) { throw "payload hash mismatch: $($Component.id)" }
@@ -468,12 +469,12 @@ try {
   $ShellEpoch = [long](& git -C (Join-Path $Repos "shellcrash") show -s --format=%ct HEAD)
   Write-SourceMetadata $Python (Join-Path $MihomoTree "SOURCE-BUILD.json") ([string]$Mihomo.id) ([string]$Mihomo.version) ([string]$Mihomo.source_repository) ([string]$Mihomo.source_commit) $MihomoEpoch "go mod download -json all; go mod verify; go mod vendor" $GoVersion $GoProxy $ModuleCount
   Write-SourceMetadata $Python (Join-Path $ShellTree "SOURCE-BUILD.json") ([string]$ShellCrash.id) ([string]$ShellCrash.version) ([string]$ShellCrash.source_repository) ([string]$ShellCrash.source_commit) $ShellEpoch "full tagged Git source tree including build and install scripts"
-  $MihomoArchive = Join-Path $SourceDir "mihomo-v1.19.32-complete-source.tar.gz"
-  $ShellArchive = Join-Path $SourceDir "shellcrash-1.9.4-complete-source.tar.gz"
+  $MihomoArchive = Join-Path $SourceDir "mihomo-$($Mihomo.version)-complete-source.tar.gz"
+  $ShellArchive = Join-Path $SourceDir "shellcrash-$($ShellCrash.version)-complete-source.tar.gz"
   $CanonicalArchiver = Join-Path $PSScriptRoot "canonical-source-archive.go"
   if (-not (Test-Path -LiteralPath $CanonicalArchiver -PathType Leaf)) { throw "canonical source archiver is missing" }
-  New-CanonicalArchive $Go $CanonicalArchiver $MihomoTree $MihomoArchive "mihomo-v1.19.32-source" $MihomoEpoch $GoRoot
-  New-CanonicalArchive $Go $CanonicalArchiver $ShellTree $ShellArchive "shellcrash-1.9.4-source" $ShellEpoch $GoRoot
+  New-CanonicalArchive $Go $CanonicalArchiver $MihomoTree $MihomoArchive "mihomo-$($Mihomo.version)-source" $MihomoEpoch $GoRoot
+  New-CanonicalArchive $Go $CanonicalArchiver $ShellTree $ShellArchive "shellcrash-$($ShellCrash.version)-source" $ShellEpoch $GoRoot
   $MihomoArchiveSha = Get-Sha256 $MihomoArchive
   Write-PreparationMetadata $Python (Join-Path $ThirdParty "mihomo\SOURCE-PREPARATION.json") ([string]$Mihomo.id) ([string]$Mihomo.version) ([string]$Mihomo.source_repository) ([string]$Mihomo.source_commit) $GoVersion ([string]$SelectedToolchain.os) ([string]$SelectedToolchain.arch) ([string]$SelectedToolchain.filename) ([string]$SelectedToolchain.sha256) ([System.IO.Path]::GetFileName($MihomoArchive)) $MihomoArchiveSha
   Remove-Item -LiteralPath $Repos -Recurse -Force
@@ -484,9 +485,9 @@ try {
   [System.IO.Directory]::Move($Stage, $OutputPath)
   Write-Host "third_party_source_state=ready"
   Write-Host "mihomo_source_commit=$($Mihomo.source_commit)"
-  Write-Host "mihomo_source_sha256=$(Get-Sha256 (Join-Path $OutputPath 'third-party\sources\mihomo-v1.19.32-complete-source.tar.gz'))"
+  Write-Host "mihomo_source_sha256=$(Get-Sha256 (Join-Path $OutputPath "third-party\sources\mihomo-$($Mihomo.version)-complete-source.tar.gz"))"
   Write-Host "shellcrash_source_commit=$($ShellCrash.source_commit)"
-  Write-Host "shellcrash_source_sha256=$(Get-Sha256 (Join-Path $OutputPath 'third-party\sources\shellcrash-1.9.4-complete-source.tar.gz'))"
+  Write-Host "shellcrash_source_sha256=$(Get-Sha256 (Join-Path $OutputPath "third-party\sources\shellcrash-$($ShellCrash.version)-complete-source.tar.gz"))"
 }
 catch {
   if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }

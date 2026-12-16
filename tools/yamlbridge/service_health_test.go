@@ -89,7 +89,7 @@ func canonicalHealthTempDir(t *testing.T) string {
 
 func newHealthFixture(t *testing.T) *healthFixture {
 	t.Helper()
-	f := &healthFixture{t: t, dir: canonicalHealthTempDir(t), g: serviceHealthGraph{}, mode: "rule", version: loadedBindingVersion}
+	f := &healthFixture{t: t, dir: canonicalHealthTempDir(t), g: serviceHealthGraph{}, mode: "rule", version: "v1.19.34"}
 	for _, name := range []string{"gemini", "openai", "anthropic"} {
 		outer, auto := "Edge-"+name, "Edge-"+name+"-Auto"
 		f.g[outer] = serviceHealthProxy{Type: "Selector", Now: auto, All: []string{auto, "Manual"}}
@@ -110,7 +110,7 @@ func newHealthFixture(t *testing.T) *healthFixture {
 		defer f.mu.Unlock()
 		f.authorizations = append(f.authorizations, req.Header.Get("Authorization"))
 		if req.Method == "GET" && req.URL.Path == "/version" {
-			json.NewEncoder(w).Encode(map[string]any{"version": f.version})
+			json.NewEncoder(w).Encode(map[string]any{"version": f.version, "meta": true})
 			return
 		}
 		if req.Method == "GET" && req.URL.Path == "/configs" {
@@ -231,7 +231,7 @@ func (f *healthFixture) rebind() {
 		instances[name] = f.g[name].ID
 	}
 	hash, _ := shConfigHash(f.r.RuntimeConfig)
-	binding := serviceLoadedBinding{SchemaVersion: 1, Kind: loadedBindingKind, UpstreamVersion: loadedBindingVersion, RuntimeHash: hash, CoreIdentity: shCoreIdentity(f.r.CorePath), ConfigsHash: hex.EncodeToString(digest[:]), NodeInstances: instances}
+	binding := serviceLoadedBinding{SchemaVersion: 1, Kind: loadedBindingKind, UpstreamVersion: f.version, RuntimeHash: hash, CoreIdentity: shCoreIdentity(f.r.CorePath), ConfigsHash: hex.EncodeToString(digest[:]), NodeInstances: instances}
 	if err := shWriteJSON(f.r.LoadedBindingFile, binding, false); err != nil {
 		f.t.Fatal(err)
 	}

@@ -2,8 +2,6 @@
 # Prepare the offline runtime bundle on macOS/Linux/Git Bash.
 set -eu
 
-mihomo_version="${MIHOMO_VERSION:-v1.19.32}"
-shellcrash_version="${SHELLCRASH_VERSION:-1.9.4}"
 force="${FORCE:-0}"
 keep_compressed_source="${KEEP_COMPRESSED_SOURCE:-0}"
 skip_verify="${SKIP_VERIFY:-0}"
@@ -12,6 +10,34 @@ script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
 repo_root=$(CDPATH= cd "$script_dir/.." && pwd)
 bundle_dir="${BUNDLE_DIR:-$repo_root/bundle}"
 
+# Use the reviewed pins, never a version guess or an existing filename.
+# Component locks describe release bytes only, not live API support.
+python_cmd=python3
+if ! python3 -c 'import sys;sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then python_cmd=python; fi
+pins=$("$python_cmd" - "$repo_root/config" <<'PY'
+import json,pathlib,re,sys
+root=pathlib.Path(sys.argv[1])
+lock=root/'third-party-lock.json'
+data=json.loads((lock if lock.is_file() else root/'sbom.json').read_text(encoding='utf-8-sig'))
+for cid in ('mihomo-linux-arm64','shellcrash'):
+    pin,=[c for c in data['components'] if c['id']==cid]
+    version=pin['version']
+    asset=pin['source_asset_sha256'] if lock.is_file() else pin['source_sha256']
+    payload=pin['payload_sha256'] if lock.is_file() else pin['bundle_sha256']
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,95}',version) or not all(re.fullmatch('[0-9a-f]{64}',x) for x in (asset,payload)):
+        raise SystemExit('Invalid component pin')
+    print(version,asset,payload)
+PY
+) || { echo 'prepare-bundle requires Python 3 and valid component pins' >&2; exit 1; }
+# The validated fields contain no whitespace or glob characters.
+set -- $pins
+[ "$#" = 6 ] || exit 1
+mihomo_version=$1; mihomo_source_pin=$2; mihomo_pin=$3
+shellcrash_version=$4; shellcrash_pin=$5
+if [ "${MIHOMO_VERSION:-$1}" != "$1" ] || [ "${SHELLCRASH_VERSION:-$4}" != "$4" ] || [ "$5" != "$6" ]; then
+  echo 'prepare-bundle: requested version differs from the reviewed component pins' >&2
+  exit 1
+fi
 mihomo_asset="mihomo-linux-arm64-$mihomo_version.gz"
 shellcrash_asset="ShellCrash.tar.gz"
 mihomo_url="https://github.com/MetaCubeX/mihomo/releases/download/$mihomo_version/$mihomo_asset"
@@ -22,26 +48,25 @@ mihomo_out="$bundle_dir/mihomo-linux-arm64"
 shellcrash_out="$bundle_dir/$shellcrash_asset"
 manifest_out="$bundle_dir/MANIFEST.json"
 sha_out="$bundle_dir/SHA256SUMS"
-sbom_out="$repo_root/config/sbom.json"
 
 log() { echo "prepare-bundle: $*"; }
 die() { echo "prepare-bundle: ERROR: $*" >&2; exit 1; }
 
 mkdir -p "$bundle_dir"
-
+stage=$(mktemp -d "$bundle_dir/.prepare.XXXXXX") || die 'cannot create staging area'
+cleanup() {
+  rm -f "$stage/$mihomo_asset" "$stage/mihomo-linux-arm64" "$stage/$shellcrash_asset"
+  rmdir "$stage" 2>/dev/null || :
+}
+trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
 download_file() {
-  url="$1"
-  dest="$2"
-  if [ -s "$dest" ] && [ "$force" != "1" ]; then
-    log "keeping existing $dest"
-    return 0
-  fi
-
-  log "downloading $url"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 -o "$dest" "$url"
+  if [ -s "$2" ] && [ "$force" != 1 ]; then
+    cp "$2" "$3"
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fL --proto '=https' --retry 3 -o "$3" "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -O "$dest" "$url"
+    wget -O "$3" "$1"
   else
     die "curl or wget is required to download bundle assets"
   fi
@@ -62,20 +87,19 @@ file_size() {
   wc -c < "$1" | tr -d '[:space:]'
 }
 
-download_file "$mihomo_url" "$mihomo_gz"
-download_file "$shellcrash_url" "$shellcrash_out"
-
-if [ -s "$mihomo_out" ] && [ "$force" != "1" ]; then
-  log "keeping existing $mihomo_out"
-else
-  log "expanding $mihomo_gz -> $mihomo_out"
-  gzip -dc "$mihomo_gz" > "$mihomo_out"
-  chmod 755 "$mihomo_out" 2>/dev/null || true
-fi
-
-mihomo_hash=$(hash_file "$mihomo_out")
-mihomo_gz_hash=$(hash_file "$mihomo_gz")
-shellcrash_hash=$(hash_file "$shellcrash_out")
+download_file "$mihomo_url" "$mihomo_gz" "$stage/$mihomo_asset"
+download_file "$shellcrash_url" "$shellcrash_out" "$stage/$shellcrash_asset"
+mihomo_gz_hash=$(hash_file "$stage/$mihomo_asset")
+shellcrash_hash=$(hash_file "$stage/$shellcrash_asset")
+[ "$mihomo_gz_hash" = "$mihomo_source_pin" ] && [ "$shellcrash_hash" = "$shellcrash_pin" ] ||
+  die 'release asset mismatch; review the pins or retry stale cached downloads with FORCE=1'
+gzip -dc "$stage/$mihomo_asset" >"$stage/mihomo-linux-arm64"
+mihomo_hash=$(hash_file "$stage/mihomo-linux-arm64")
+[ "$mihomo_hash" = "$mihomo_pin" ] || die 'Mihomo payload mismatch'
+chmod 755 "$stage/mihomo-linux-arm64"
+mv -f "$stage/mihomo-linux-arm64" "$mihomo_out"
+mv -f "$stage/$shellcrash_asset" "$shellcrash_out"
+if [ "$keep_compressed_source" = 1 ]; then mv -f "$stage/$mihomo_asset" "$mihomo_gz"; fi
 
 {
   printf '%s  %s\n' "$mihomo_hash" "mihomo-linux-arm64"
@@ -117,59 +141,8 @@ cat > "$manifest_out" <<EOF
 }
 EOF
 
-cat > "$sbom_out" <<EOF
-{
-  "schema_version": 1,
-  "format": "home-edge-sbom",
-  "generated_at": "$generated_at",
-  "scope": "offline-router-runtime-bundle",
-  "authority_boundary": "Local hashes prove checkout integrity only; upstream authenticity requires upstream release/signature/checksum review when available.",
-  "components": [
-    {
-      "id": "mihomo-linux-arm64",
-      "name": "mihomo",
-      "type": "runtime-binary",
-      "version": "$mihomo_version",
-      "target_arch": "linux-arm64",
-      "source_repository": "MetaCubeX/mihomo",
-      "source_asset": "$mihomo_asset",
-      "source_url": "$mihomo_url",
-      "source_sha256": "$mihomo_gz_hash",
-      "bundle_path": "bundle/mihomo-linux-arm64",
-      "bundle_sha256": "$mihomo_hash",
-      "bundle_size_bytes": $mihomo_size,
-      "license": "upstream-reviewed-required",
-      "upstream_authenticity": "not_attested_by_this_repo",
-      "replacement_policy": "Replace only through scripts/prepare-bundle with reviewed release notes, regenerated MANIFEST/SHA256SUMS/SBOM, and passing local verification."
-    },
-    {
-      "id": "shellcrash",
-      "name": "ShellCrash",
-      "type": "router-runtime-manager-archive",
-      "version": "$shellcrash_version",
-      "target_arch": "router-shell",
-      "source_repository": "juewuy/ShellCrash",
-      "source_asset": "$shellcrash_asset",
-      "source_url": "$shellcrash_url",
-      "source_sha256": "$shellcrash_hash",
-      "bundle_path": "bundle/ShellCrash.tar.gz",
-      "bundle_sha256": "$shellcrash_hash",
-      "bundle_size_bytes": $shellcrash_size,
-      "license": "upstream-reviewed-required",
-      "upstream_authenticity": "not_attested_by_this_repo",
-      "replacement_policy": "Replace only through scripts/prepare-bundle with reviewed release notes, regenerated MANIFEST/SHA256SUMS/SBOM, and passing local verification."
-    }
-  ]
-}
-EOF
-
-if [ "$keep_compressed_source" != "1" ]; then
-  rm -f "$mihomo_gz"
-fi
-
 if [ "$skip_verify" != "1" ]; then
   sh "$script_dir/verify-bundle.sh" "$bundle_dir"
 fi
 
 log "Bundle ready: $bundle_dir"
-log "Binaries are git-ignored by default; use git add -f only when you intentionally want clone-and-go offline restore."

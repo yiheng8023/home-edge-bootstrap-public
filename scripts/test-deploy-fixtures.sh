@@ -34,7 +34,12 @@ cp "$repo/scripts/lib/ui-language.sh" "$fixture_repo/scripts/lib/ui-language.sh"
 for script in deploy-merlin.sh check-project-installation.sh new-deployment-provenance.sh verify-bundle.sh migrate-router-state.sh; do
   cp "$repo/scripts/$script" "$fixture_repo/scripts/$script"
 done
-cp "$repo/adapters/merlin/lib/installation-state.sh" "$fixture_repo/adapters/merlin/lib/installation-state.sh"
+cp "$repo/adapters/merlin/router-files.txt" "$fixture_repo/adapters/merlin/"
+while IFS= read -r item; do
+  cp "$repo/$item" "$fixture_repo/$item" || fail "router manifest references a missing component"
+done <"$repo/adapters/merlin/router-files.txt"
+echo fixture >"$fixture_repo/config/policy.local"
+echo fixture >"$fixture_bundle/unrelated.gz"
 printf 'fixture\n' >"$fixture_repo/adapters/.fixture"
 printf 'fixture\n' >"$fixture_repo/config/.fixture"
 printf 'fixture\n' >"$fixture_repo/docs/.fixture"
@@ -149,15 +154,15 @@ exit 0
 EOF
 chmod 755 "$fake_bin/ssh"
 
-# A local archive failure must stop before a remote transaction is sent.
-rmdir "$fixture_repo/tools"
+# Missing files must be detected before any connection.
+rm -f "$fixture_repo/adapters/merlin/scheduled-ready.sh"
 missing_source_sequence="$tmp_root/missing-source-sequence"
 if PATH="$fake_bin:$PATH" APPLY=1 DEPLOY_FAKE_SSH_SEQUENCE_DIR="$missing_source_sequence" \
   sh "$deploy" user@router >"$tmp_root/missing-source.out" 2>"$tmp_root/missing-source.err"; then
   fail 'incomplete local source was deployed'
 fi
-[ "$(cat "$missing_source_sequence/count")" -eq 1 ] || fail 'local source archive failure reached a remote transaction'
-mkdir "$fixture_repo/tools"
+[ ! -e "$missing_source_sequence/count" ] || fail 'incomplete local adapter reached the router'
+cp "$repo/adapters/merlin/scheduled-ready.sh" "$fixture_repo/adapters/merlin/"
 
 if sh "$deploy" >"$tmp_root/deploy-missing.out" 2>"$tmp_root/deploy-missing.err"; then
   fail "missing router should fail"
@@ -240,7 +245,17 @@ tar -xzf "$apply_archive" -C "$tmp_root/apply-extract"
 [ -s "$tmp_root/apply-extract/DEPLOYMENT-CONTENT-SHA256SUMS" ] || fail "deployment archive missing content hashes"
 [ -s "$tmp_root/apply-extract/scripts/migrate-router-state.sh" ] || fail "deployment archive missing state migrator"
 (cd "$tmp_root/apply-extract" && sha256sum -c DEPLOYMENT-CONTENT-SHA256SUMS >/dev/null) || fail "deployment provenance does not match archived bytes"
-cmp "$fixture_repo/scripts/deploy-merlin.sh" "$tmp_root/apply-extract/scripts/deploy-merlin.sh" || fail 'transport changed deployment source bytes'
+for omitted in scripts/deploy-merlin.sh config/policy.local README.md docs tools; do
+  [ ! -e "$tmp_root/apply-extract/$omitted" ] || fail "host material escaped to the router archive"
+done
+while IFS= read -r item; do
+  cmp "$fixture_repo/$item" "$tmp_root/apply-extract/$item" || fail "router file changed: $item"
+done <"$repo/adapters/merlin/router-files.txt"
+mkdir -p "$tmp_root/plan-device/jffs"
+BOOTSTRAP_JFFS_DIR="$tmp_root/plan-device/jffs" BOOTSTRAP_INSTALL_DIR="$tmp_root/plan-device/jffs/home-edge-bootstrap" \
+  BOOTSTRAP_SCRIPT_DIR="$tmp_root/plan-device/jffs/scripts" BOOTSTRAP_SHELLCRASH_DIR="$tmp_root/plan-device/jffs/ShellCrash" \
+  BOOTSTRAP_STATE_FIXTURE_ROOT="$tmp_root/plan-device" BOOTSTRAP_ADAPTER=merlin BOOTSTRAP_APPLY=0 BOOTSTRAP_INSTALL_RUNTIME=0 \
+  sh "$tmp_root/apply-extract/bootstrap.sh" >"$tmp_root/kit-plan" 2>&1 || { cat "$tmp_root/kit-plan" >&2; fail "router manifest cannot run a dry plan"; }
 cmp "$fixture_repo/adapters/merlin/lib/installation-state.sh" "$tmp_root/apply-extract/adapters/merlin/lib/installation-state.sh" || fail 'transport changed installation library bytes'
 grep -Eq '^source_commit=([0-9a-f]{40}|non-git)$' "$tmp_root/apply-extract/DEPLOYMENT-PROVENANCE.env" || fail "deployment archive lacks bounded source identity"
 grep -Eq '^content_id=[0-9a-f]{64}$' "$tmp_root/apply-extract/DEPLOYMENT-PROVENANCE.env" || fail "deployment archive lacks content id"
@@ -278,6 +293,7 @@ tar -xzf "$runtime_sequence/archive.3.tgz" -C "$tmp_root/runtime-main-extract"
 tar -xzf "$runtime_sequence/archive.4.tgz" -C "$tmp_root/runtime-bundle-extract"
 [ -s "$tmp_root/runtime-bundle-extract/mihomo-linux-arm64" ] || fail "temporary runtime archive is missing Mihomo"
 [ -s "$tmp_root/runtime-bundle-extract/ShellCrash.tar.gz" ] || fail "temporary runtime archive is missing ShellCrash"
+[ ! -e "$tmp_root/runtime-bundle-extract/unrelated.gz" ] || fail "temporary runtime shipped an unused cache"
 
 runtime_insufficient_sequence="$tmp_root/runtime-insufficient-sequence"
 if PATH="$fake_bin:$PATH" APPLY=1 BOOTSTRAP_INSTALL_RUNTIME=1 \

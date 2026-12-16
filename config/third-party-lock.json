@@ -62,13 +62,15 @@
   "components": [
     {
       "id": "mihomo-linux-arm64",
-      "version": "v1.19.32",
+      "version": "v1.19.35",
       "source_repository": "https://github.com/MetaCubeX/mihomo",
-      "source_commit": "88dcbf7f1614a67c3b36b848ee3592dfa92ada36",
+      "source_commit": "af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0",
       "license": "GPL-3.0-only",
-      "payload_sha256": "c80df2ca5159567804da883401e0118908fc1155e05df2baf3dbd4d3ecfc3754",
+      "payload_sha256": "482a2c247334e892356598d956d492067d100cc7cc874145b0e0c96e4529db13",
       "license_sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
-      "complete_source_sha256": "0a993f5a3ba732879a1bc51f38aec05f54918ddf08649e706cf0ab40f1cce17f"
+      "complete_source_sha256": "a6f6b7eff7654acc2939b0a90cc4516242f77147fda4c4e88f6ce8013d97ccec",
+      "source_asset_sha256": "c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94",
+      "binding_test_linux_amd64_v1_gz_sha256": "9380a643f794c115f4ac25ee6a78267e88992290222dea2b3e3523ae5e622ccb"
     },
     {
       "id": "shellcrash",
@@ -78,7 +80,8 @@
       "license": "GPL-3.0-only",
       "payload_sha256": "4f946031a0483ed528e266143d459075489cce6c3f8f2f4681f39ca6d7448681",
       "license_sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
-      "complete_source_sha256": "888cbb368fbc8e80805e9ff128499be48b9a6025b9f3f96ca72fb9acee7e005a"
+      "complete_source_sha256": "888cbb368fbc8e80805e9ff128499be48b9a6025b9f3f96ca72fb9acee7e005a",
+      "source_asset_sha256": "4f946031a0483ed528e266143d459075489cce6c3f8f2f4681f39ca6d7448681"
     }
   ]
 }

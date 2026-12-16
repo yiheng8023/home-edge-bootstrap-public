@@ -21,7 +21,7 @@ fakebin="$tmp/fakebin"
 mkdir -p "$fakebin"
 cat >"$fakebin/pidof" <<'EOF'
 #!/bin/sh
-[ "${PIDOF_RUNNING:-0}" = "1" ] || exit 1
+[ "${PIDOF_RUNNING:-0}" = "1" ] || [ -f "$HOME_EDGE_SHELLCRASH_DIR/running" ] || exit 1
 printf '%s\n' 4242
 EOF
 chmod 755 "$fakebin/pidof"
@@ -33,6 +33,7 @@ make_root() {
   cat >"$root/jffs/ShellCrash/start.sh" <<EOF
 #!/bin/sh
 printf '%s\n' start >>"$root/start.count"
+[ "\${MOCK_NO_START:-0}" = 1 ] || : >"$root/jffs/ShellCrash/running"
 exit 0
 EOF
   chmod 755 "$root/jffs/ShellCrash/start.sh"
@@ -102,4 +103,69 @@ PIDOF_RUNNING=0 run_starter "$locked"
 grep -q 'state=skipped reason=start_already_in_progress' "$locked/boot.log" ||
   fail "existing boot lock state was not reported"
 
+grep -q 'state=ready reason=core_observed' "$recovery/boot.log" || fail "start dispatch was never verified"
+printf '%s\n' '#!/bin/sh' 'exit 0' >"$fakebin/sleep"
+chmod +x "$fakebin/sleep"
+silent=$(make_root silent)
+if run_starter "$silent" env MOCK_NO_START=1; then fail "successful dispatch without a process was called ready"; fi
+grep -q 'state=unconfirmed' "$silent/boot.log" || fail "missing unconfirmed process state"
+[ "$(wc -l <"$silent/start.count")" -eq 1 ] || fail "uncertain start was replayed"
+
+# Run against an installed copy. Stubs never contact a network or change time.
+ready=$(make_root readiness)
+mkdir "$ready/bin"
+cp "$repo/adapters/merlin/scheduled-ready.sh" "$ready/bin/home-edge-scheduled-ready.sh"
+cp "$repo/scripts/home-edge-secure-temp.sh" "$ready/bin/"
+cp "$repo/scripts/subscription-auto.sh" "$ready/bin/home-edge-subscription-auto.sh"
+cat >"$fakebin/nvram" <<'EOF'
+#!/bin/sh
+case "$2" in
+  ntp_ready) echo "$MOCK_NTP" ;;
+  ntp_server0) echo time.example.test ;;
+  ntp_server1) echo '-invalid' ;;
+esac
+EOF
+cat >"$fakebin/ntp" <<'EOF'
+#!/bin/sh
+if [ "$1" = --help ]; then echo '  -w Do not set time (only query peers)'; exit 0; fi
+[ "$*" = '-wd -p time.example.test' ] || exit 3
+printf 'reply from example: offset:%s strat:2 status:0x24\n' "$MOCK_OFFSET"
+EOF
+cat >"$fakebin/date" <<'EOF'
+#!/bin/sh
+echo "$MOCK_NOW"
+EOF
+chmod +x "$fakebin/date" "$fakebin/nvram" "$fakebin/ntp"
+check_ready() {
+  result=0
+  PATH="$fakebin:$PATH" PIDOF_RUNNING="$1" MOCK_NTP="$2" MOCK_NOW="$3" MOCK_OFFSET="$4" \
+    HOME_EDGE_CLOCK_CACHE_DIR="$ready/cache-${7:-$5}" HOME_EDGE_STATE_ROOT="$ready/jffs/home-edge-bootstrap-state" \
+    sh "$ready/bin/home-edge-scheduled-ready.sh" --scheduled-ready >"$ready/result" || result=$?
+  [ "$result" = "$6" ] && grep -q "$5" "$ready/result" || fail "unexpected readiness for $5 ($result)"
+}
+check_ready 0 1 1800000000 0 core_not_ready 75
+check_ready 1 1 0 0 clock_invalid 75
+check_ready 1 1 1800000000 0 firmware 0
+check_ready 1 '' 1800000000 0 plausible_only 0
+# The read-only probe is asynchronous. Use real sleep only for these two tests.
+rm -f "$fakebin/sleep"
+check_ready 1 0 1800000000 0.025 peer_checked 0
+if [ -s "$ready/cache-peer_checked/ok" ]; then
+  check_ready 1 0 1800000001 99.000 peer_recent 0 peer_checked
+  check_ready 1 0 1800010000 99.000 clock_unconfirmed 75 peer_checked
+fi
+check_ready 1 0 1800000000 99.000 clock_unconfirmed 75
+mkdir "$ready/jffs/home-edge-bootstrap-state/service-health-setup.pending"
+check_ready 1 1 1800000000 0 service_recovery_pending 75
+rmdir "$ready/jffs/home-edge-bootstrap-state/service-health-setup.pending"
+mkdir -p "$ready/jffs/home-edge-bootstrap-state/subscription-auto/transactions/tx-stale"
+check_ready 1 1 1800000000 0 subscription_recovery_pending 75
+: >"$ready/jffs/home-edge-bootstrap-state/subscription-auto/transactions/tx-stale/rolled-back"
+check_ready 1 1 1800000000 0 firmware 0
+PATH="$fakebin:$PATH" MOCK_NOW=0 MOCK_NTP=0 PIDOF_RUNNING=1 \
+  SUBSCRIPTION_AUTO_ENABLED=1 SUBSCRIPTION_POLICY_FILE="$ready/no-policy" \
+  HOME_EDGE_STATE_ROOT="$ready/jffs/home-edge-bootstrap-state" HOME_EDGE_WRITE_LOCK_DIR="$ready/lock" \
+  sh "$ready/bin/home-edge-subscription-auto.sh" --tick >"$ready/tick" || fail "deferred subscription tick failed"
+grep -q 'subscription_auto=deferred' "$ready/tick" && [ ! -e "$ready/lock" ] &&
+  [ ! -e "$ready/jffs/home-edge-bootstrap-state/subscription-auto/status.json" ] || fail "deferred tick updated subscription state"
 echo "shellcrash_boot_fixture_tests=ok"

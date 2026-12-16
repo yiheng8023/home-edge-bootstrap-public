@@ -71,11 +71,28 @@ if (-not $ProjectConfirmation) { $ProjectConfirmation = $env:BOOTSTRAP_PROJECT_C
 if ($ReplaceProjectRequested -and $ProjectConfirmation -cne "REPLACE") { throw "Project replacement requires exact -ProjectConfirmation REPLACE." }
 if ($ProjectConfirmation -and -not $ReplaceProjectRequested) { throw "Project confirmation requires -ReplaceProject." }
 
+$BundleItems = @("mihomo-linux-arm64", "ShellCrash.tar.gz", "SHA256SUMS", "MANIFEST.json")
+$RouterList = Join-Path $Repo 'adapters/merlin/router-files.txt'
+if ((Get-Item -LiteralPath $RouterList).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked router manifest" }
+$ArchiveItems = @(Get-Content -LiteralPath $RouterList -Encoding UTF8)
+if (-not $ArchiveItems.Count) { throw "Empty router manifest" }
+foreach ($Item in $ArchiveItems) {
+  if ($Item -cnotmatch '\A(bootstrap\.sh|adapters/merlin/[A-Za-z0-9_./-]+\.sh|config/policy\.env|scripts/[A-Za-z0-9_./-]+\.(sh|js|jq))\z' -or
+      $Item -match '\.\.|/\.|//') { throw "Invalid router file" }
+  $Part = $Repo
+  foreach ($Segment in $Item.Split('/')) {
+    $Part = Join-Path $Part $Segment
+    if ((Get-Item -LiteralPath $Part).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked router file" }
+  }
+  if (-not (Test-Path -LiteralPath $Part -PathType Leaf) -or (Get-Item -LiteralPath $Part).Length -le 0) { throw "Missing router file $Item" }
+}
+$License = Join-Path $Repo 'LICENSE'
+if ((Test-Path -LiteralPath $License -PathType Leaf) -and -not ((Get-Item -LiteralPath $License).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $ArchiveItems += 'LICENSE' }
 function Assert-LocalBundle {
-  $Required = @("mihomo-linux-arm64", "ShellCrash.tar.gz", "SHA256SUMS", "MANIFEST.json")
-  foreach ($Name in $Required) {
+  foreach ($Name in $BundleItems) {
     $Path = Join-Path $BundleDir $Name
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -le 0) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -le 0 -or
+        ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
       throw "Missing or empty bundle/$Name"
     }
   }
@@ -96,10 +113,10 @@ function Assert-LocalBundle {
 
 $RuntimePayloadBytes = [int64]0
 $RuntimeSpaceRequiredKiB = [int64]0
-if ($RuntimeRequested) {
+if ($RuntimeRequested -or $IncludeBundle) {
   Assert-LocalBundle
-  foreach ($File in Get-ChildItem -LiteralPath $BundleDir -File) {
-    $RuntimePayloadBytes += [int64]$File.Length
+  foreach ($Name in $BundleItems) {
+    $RuntimePayloadBytes += [int64](Get-Item -LiteralPath (Join-Path $BundleDir $Name)).Length
   }
   if ($RuntimePayloadBytes -le 0) {
     throw "Runtime bundle size is zero"
@@ -244,6 +261,7 @@ cleanup_first_install_active_state() {
     home-edge-configure-service-rules.sh \
     home-edge-service-health.sh \
     home-edge-configure-service-health.sh \
+    home-edge-scheduled-ready.sh \
     home-edge-service-health-preflight.sh
   do
     rm -f "/jffs/scripts/$active_file" 2>/dev/null || true
@@ -338,10 +356,6 @@ $Remote = ConvertTo-PosixRemoteCommand ($RouterAssignment + $RemoteTemplate.Repl
   Replace("__REPLACE_PROJECT__", [int]$ReplaceProjectRequested).
   Replace("__PROJECT_CONFIRMATION__", $ProjectConfirmation).
   Replace("__INSTALLATION_LIBRARY__", $InstallationLibrary))
-$ArchiveItems = @("README.md", "README.zh-CN.md", "bootstrap.sh", "adapters", "config", "docs", "scripts", "tools")
-if ($IncludeBundleResolved) {
-  $ArchiveItems += "bundle"
-}
 
 $Archive = Join-Path $env:TEMP ("home-edge-bootstrap-" + [System.Guid]::NewGuid().ToString("N") + ".tgz")
 $BundleArchive = Join-Path $env:TEMP ("home-edge-runtime-bundle-" + [System.Guid]::NewGuid().ToString("N") + ".tgz")
@@ -408,6 +422,10 @@ echo "runtime_space_preflight_state=ready"
   if ($LASTEXITCODE -ne 0) { throw "Failed to stage deployment source" }
   & tar -C $Stage -xf $SourceArchive
   if ($LASTEXITCODE -ne 0) { throw "Failed to extract deployment source" }
+  if ($IncludeBundleResolved) {
+    $Dest = New-Item -ItemType Directory -Path (Join-Path $Stage 'bundle')
+    foreach ($Name in $BundleItems) { Copy-Item -LiteralPath (Join-Path $BundleDir $Name) -Destination $Dest.FullName }
+  }
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "new-deployment-provenance.ps1") -StageRoot $Stage -SourceRoot $Repo
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Stage "DEPLOYMENT-CONTENT-SHA256SUMS") -PathType Leaf)) {
     throw "Failed to generate deployment provenance"
@@ -420,7 +438,7 @@ echo "runtime_space_preflight_state=ready"
   # Finish all local archive preparation before staging the remote control
   # plane, so a local bundle failure needs no remote recovery transaction.
   if ($RuntimeRequested) {
-    & tar -C $BundleDir -czf $BundleArchive .
+    & tar -C $BundleDir -czf $BundleArchive @BundleItems
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $BundleArchive -PathType Leaf)) {
       throw "Failed to create temporary runtime bundle archive"
     }
@@ -540,6 +558,7 @@ cleanup_first_install_active_state() {
     home-edge-configure-service-rules.sh \
     home-edge-service-health.sh \
     home-edge-configure-service-health.sh \
+    home-edge-scheduled-ready.sh \
     home-edge-service-health-preflight.sh
   do
     rm -f "/jffs/scripts/$active_file" 2>/dev/null || true

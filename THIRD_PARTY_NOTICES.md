@@ -7,16 +7,16 @@ The `Distributed source archive` filenames identify the separate release assets 
 embedded under `third-party/sources/` in offline packages. The filename mapping preserves identical
 archive bytes and SHA-256 values.
 
-## Mihomo v1.19.32
+## Mihomo v1.19.35
 
 - Source: https://github.com/MetaCubeX/mihomo
-- Source commit: `88dcbf7f1614a67c3b36b848ee3592dfa92ada36`
+- Source commit: `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`
 - License: GPL-3.0-only
 - Upstream license SHA-256: `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`
-- Runtime payload SHA-256: `c80df2ca5159567804da883401e0118908fc1155e05df2baf3dbd4d3ecfc3754`
-- Complete corresponding source: `mihomo-v1.19.32-complete-source.tar.gz`
-- Distributed source archive: `mihomo-v1.19.32-source-complete.tar.gz` (same archive bytes and SHA-256)
-- Complete corresponding source SHA-256: `0a993f5a3ba732879a1bc51f38aec05f54918ddf08649e706cf0ab40f1cce17f`
+- Runtime payload SHA-256: `482a2c247334e892356598d956d492067d100cc7cc874145b0e0c96e4529db13`
+- Complete corresponding source: `mihomo-v1.19.35-complete-source.tar.gz`
+- Distributed source archive: `mihomo-v1.19.35-source-complete.tar.gz` (same archive bytes and SHA-256)
+- Complete corresponding source SHA-256: `a6f6b7eff7654acc2939b0a90cc4516242f77147fda4c4e88f6ce8013d97ccec`
 - Dependency source workflow: `go mod download -json all`, `go mod verify`, then `go mod vendor`
 - Pinned Go source-preparation archive (darwin/amd64): `go1.26.8.darwin-amd64.tar.gz`, SHA-256 `186be014105aa6542b767d2c6ed5cca10a0214bdff809ef1724022a8c7894150`
 - Pinned Go source-preparation archive (darwin/arm64): `go1.26.8.darwin-arm64.tar.gz`, SHA-256 `a012b25b571bd0138a03dcd25375ceba866fe5ca822f426d2c66a4de56fd3f4b`

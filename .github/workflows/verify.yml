@@ -55,6 +55,8 @@ jobs:
           sh scripts/build-subscription-parser.sh "$RUNNER_TEMP/subscription-parser"
           python3 scripts/test-subscription-auto.py --parser "$RUNNER_TEMP/subscription-parser/yamlbridge-linux-amd64"
           node scripts/test-dashboard-defaults.cjs
+      - name: Check the locked core with an isolated controller
+        run: sh scripts/test-service-binding-core.sh config/third-party-lock.json
   linux:
     name: Linux local verification
     runs-on: ubuntu-latest

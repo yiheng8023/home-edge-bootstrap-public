@@ -172,7 +172,13 @@ sh /jffs/scripts/home-edge-service-health.sh --status
 
 结果归因于候选之前，适配器必须验证路由器自身出站的绕行条件。当前参考检查要求运行配置已有非零 routing mark、无 nftables 可执行程序，且 IPv4 的 `nat`／`mangle` OUTPUT 链为空并接受。源配置启用 IPv6 时，还检查对应 IPv6 OUTPUT 链，再提供双栈已核验前提。后端保留源 IPv6 选择；mark／IPv6 证据缺失或不一致时返回 unknown，不关闭用户 IPv6，也不尝试新防火墙标记。其他拦截拓扑需要经过验证的适配器。
 
-自动控制还要求 `loaded_binding_file` 引用的私有回执。当前绑定**仅支持 Mihomo v1.19.34 inline 代理实例**：受控 `service-bind-reload` 路径执行真实、获授权的重载，并核对源文件／core 身份、规范化 `GET /configs`、重载后变化的 inline 实例 ID 及后续连续性。实例 ID 不是参数指纹。绑定缺失或源文件／core／配置／实例漂移时，报告 `loaded_definition_unverified` 或 `loaded_definition_changed`，降为 observe-only／unknown。重启或外部 reload 后须明确执行受控 rebind，不根据名称、相同文件字节或旧回执重建权限；不能伪造绑定文件绕过门槛。`proxy-providers` 不具备该自动绑定资格；`rule-providers` 可在静态目标及所有权检查通过时使用。通用代理观察器没有自动控制，因此不要求该回执。离线载荷可能固定为较旧 core；新 helper 不会升级它，也不表示自动控制门槛通过。
+自动控制还需要 `loaded_binding_file` 引用的私有回执。无需按版本改代码。离线包的版本锁仅用于交付和校验文件。
+
+1. PLAN 调用 `service-bind-check`，只读核对控制器身份与版本、规则模式、`GET /configs`、内联节点实例 ID、源文件和内核。预检结果不授予写权限。
+2. 只有获授权的 APPLY 才能调用 `service-bind-reload`。在写入前再次核对预检摘要。重载后检查新实例、设置和既有手动选择。实例 ID 只能证明连续性。
+3. 缺少能力时仅观察。请求或输入不可信时停止。绑定缺失或变化时报告 `loaded_definition_unverified` 或 `loaded_definition_changed`，保持 observe-only／unknown。重启或外部重载后，即使文件和节点名称相同，也须重新确认受控绑定。
+
+`proxy-providers` 不具备该绑定资格。`rule-providers` 须通过静态目标和所有权检查。通用代理观察器没有选择权限，不需要此回执。升级工具不会自动升级内核、验证已登录对话或开启自动切换。
 
 探测通过有限时长、校验 TLS 的 GET 检查响应正文，因此 HTTP 200 的明确 Gemini 国家限制页仍可判为 `region_denied`。未收到响应或代理上游网关出错时可判为 `transport_failed`。取消、正文过大或不完整、鉴权、浏览器挑战、HTTP 429、泛化策略错误及无法识别的页面均保持 unknown，不据此发起切换。unknown 会打断连续失败序列。合格的重复失败仍须先找到独立正向验证的候选，才允许切换；切换后核验及所有权检查约束回滚／恢复，未确认的写入保留 pending 状态。
 

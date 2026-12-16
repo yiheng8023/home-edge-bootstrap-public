@@ -29,10 +29,6 @@ SUPPORT_BOUNDARY = (
     "it does not guarantee provider availability, sensitive-operation acceptance, "
     "account, payment, registration, financial, or regional-verification outcomes."
 )
-MIHOMO_SOURCE = "mihomo-v1.19.32-source-complete.tar.gz"
-SHELLCRASH_SOURCE = "shellcrash-1.9.4-source-complete.tar.gz"
-MIHOMO_PREPARED_SOURCE = "mihomo-v1.19.32-complete-source.tar.gz"
-SHELLCRASH_PREPARED_SOURCE = "shellcrash-1.9.4-complete-source.tar.gz"
 SENSITIVE_SEGMENTS = {
     ".env", "backup", "backups", "cache", "caches", "log", "logs", "session",
     "sessions", "temp", "tmp",
@@ -46,8 +42,6 @@ OFFLINE_ONLY = {
     "bundle/SHA256SUMS",
     "bundle/ShellCrash.tar.gz",
     "bundle/mihomo-linux-arm64",
-    f"third-party/sources/{MIHOMO_SOURCE}",
-    f"third-party/sources/{SHELLCRASH_SOURCE}",
     "third-party/licenses/mihomo-GPL-3.0-only.txt",
     "third-party/licenses/shellcrash-GPL-3.0-only.txt",
 }
@@ -229,6 +223,8 @@ def component_map(lock: object) -> dict[str, dict]:
     if set(by_id) != {"mihomo-linux-arm64", "shellcrash"}:
         fail("third-party component lock is incomplete")
     for item in by_id.values():
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,95}", str(item.get("version") or "")):
+            fail("invalid locked component version")
         if item.get("license") != "GPL-3.0-only":
             fail("third-party license declaration is wrong")
         for key in ("payload_sha256", "license_sha256", "complete_source_sha256"):
@@ -237,14 +233,24 @@ def component_map(lock: object) -> dict[str, dict]:
     return by_id
 
 
+def source_names(lock: dict[str, dict], *, prepared: bool = False) -> tuple[str, str]:
+    # Only the lock at the candidate commit defines valid source identities.
+    suffix = "complete-source" if prepared else "source-complete"
+    return (
+        f"mihomo-{lock['mihomo-linux-arm64']['version']}-{suffix}.tar.gz",
+        f"shellcrash-{lock['shellcrash']['version']}-{suffix}.tar.gz",
+    )
+
+
 def prepared_inputs(prepared: pathlib.Path, lock: dict[str, dict]) -> dict[str, pathlib.Path]:
+    mihomo_prepared, shellcrash_prepared = source_names(lock, prepared=True)
     paths = {
         "mihomo_payload": prepared / "third-party/mihomo/mihomo-linux-arm64",
         "shellcrash_payload": prepared / "third-party/shellcrash/ShellCrash.tar.gz",
         "mihomo_license": prepared / "third-party/mihomo/LICENSE",
         "shellcrash_license": prepared / "third-party/shellcrash/LICENSE.txt",
-        "mihomo_source": prepared / "third-party/sources" / MIHOMO_PREPARED_SOURCE,
-        "shellcrash_source": prepared / "third-party/sources" / SHELLCRASH_PREPARED_SOURCE,
+        "mihomo_source": prepared / "third-party/sources" / mihomo_prepared,
+        "shellcrash_source": prepared / "third-party/sources" / shellcrash_prepared,
     }
     for label, path in paths.items():
         if not path.is_file() or path.is_symlink():
@@ -497,6 +503,7 @@ def build_release(repo: pathlib.Path, version: str, prepared: pathlib.Path, outp
     paths = release_paths(repo, commit)
     lock_data = json_blob(repo, commit, "config/third-party-lock.json")
     lock = component_map(lock_data)
+    mihomo_name, shellcrash_name = source_names(lock)
     source_sbom = json_blob(repo, commit, "config/sbom.json")
     if source_sbom.get("spdxVersion") != "SPDX-2.3":
         fail("committed source SBOM is not SPDX 2.3")
@@ -544,8 +551,8 @@ def build_release(repo: pathlib.Path, version: str, prepared: pathlib.Path, outp
         write_text(offline_root / "bundle/MANIFEST.json", json.dumps(bundle_manifest, indent=2))
         write_bytes(offline_root / "third-party/licenses/mihomo-GPL-3.0-only.txt", prepared_map["mihomo_license"].read_bytes())
         write_bytes(offline_root / "third-party/licenses/shellcrash-GPL-3.0-only.txt", prepared_map["shellcrash_license"].read_bytes())
-        write_bytes(offline_root / f"third-party/sources/{MIHOMO_SOURCE}", prepared_map["mihomo_source"].read_bytes())
-        write_bytes(offline_root / f"third-party/sources/{SHELLCRASH_SOURCE}", prepared_map["shellcrash_source"].read_bytes())
+        write_bytes(offline_root / f"third-party/sources/{mihomo_name}", prepared_map["mihomo_source"].read_bytes())
+        write_bytes(offline_root / f"third-party/sources/{shellcrash_name}", prepared_map["shellcrash_source"].read_bytes())
         write_content_manifest(offline_root)
 
         assets = stage / ".assets"
@@ -558,10 +565,10 @@ def build_release(repo: pathlib.Path, version: str, prepared: pathlib.Path, outp
         create_tar(source_root, source_tar, epoch)
         create_zip(offline_root, offline_zip, epoch)
         create_tar(offline_root, offline_tar, epoch)
-        shutil.copy2(prepared_map["mihomo_source"], assets / MIHOMO_SOURCE)
-        shutil.copy2(prepared_map["shellcrash_source"], assets / SHELLCRASH_SOURCE)
+        shutil.copy2(prepared_map["mihomo_source"], assets / mihomo_name)
+        shutil.copy2(prepared_map["shellcrash_source"], assets / shellcrash_name)
 
-        artifact_paths = [source_zip, source_tar, offline_zip, offline_tar, assets / MIHOMO_SOURCE, assets / SHELLCRASH_SOURCE]
+        artifact_paths = [source_zip, source_tar, offline_zip, offline_tar, assets / mihomo_name, assets / shellcrash_name]
         sbom_records = [{"path": path.name, "sha256": sha256_file(path), "size": path.stat().st_size} for path in artifact_paths]
         sbom = build_sbom(version, commit, created, sbom_records, lock)
         write_text(assets / "SBOM.spdx.json", json.dumps(sbom, indent=2))
@@ -613,12 +620,14 @@ def parse_sums(path: pathlib.Path) -> dict[str, str]:
 
 
 def verify_distribution(dist: pathlib.Path, repo: pathlib.Path, version: str, commit: str) -> None:
+    committed_lock = component_map(json_blob(repo, commit, "config/third-party-lock.json"))
+    mihomo_name, shellcrash_name = source_names(committed_lock)
     source_name = f"{PROJECT}-{version}-source"
     offline_name = f"{PROJECT}-{version}-offline"
     expected = {
         f"{source_name}.zip", f"{source_name}.tar.gz",
         f"{offline_name}.zip", f"{offline_name}.tar.gz",
-        MIHOMO_SOURCE, SHELLCRASH_SOURCE,
+        mihomo_name, shellcrash_name,
         "SBOM.spdx.json", "RELEASE-MANIFEST.json", "SHA256SUMS",
     }
     actual = {path.name for path in dist.iterdir()} if dist.is_dir() else set()
@@ -664,12 +673,11 @@ def verify_distribution(dist: pathlib.Path, repo: pathlib.Path, version: str, co
         if item.get("sha256") != sha256_file(dist / name) or item.get("size") != (dist / name).stat().st_size:
             fail(f"release manifest artifact mismatch: {name}")
     lock = component_map({"schema_version": 1, "components": manifest.get("component_locks")})
-    committed_lock = component_map(json_blob(repo, commit, "config/third-party-lock.json"))
     if lock != committed_lock:
         fail("release manifest component lock mismatch")
-    if sha256_file(dist / MIHOMO_SOURCE) != lock["mihomo-linux-arm64"]["complete_source_sha256"]:
+    if sha256_file(dist / mihomo_name) != lock["mihomo-linux-arm64"]["complete_source_sha256"]:
         fail("Mihomo complete source checksum mismatch")
-    if sha256_file(dist / SHELLCRASH_SOURCE) != lock["shellcrash"]["complete_source_sha256"]:
+    if sha256_file(dist / shellcrash_name) != lock["shellcrash"]["complete_source_sha256"]:
         fail("ShellCrash complete source checksum mismatch")
     try:
         sbom = json.loads((dist / "SBOM.spdx.json").read_text(encoding="utf-8"))
@@ -734,6 +742,9 @@ def verify_distribution(dist: pathlib.Path, repo: pathlib.Path, version: str, co
     offline_files = verify_archive_pair(dist, offline_name, "offline")
     if source_files != expected_source_files(repo, commit, version):
         fail("source archive does not match the declared public commit")
+    locked_sources = {f"third-party/sources/{name}" for name in (mihomo_name, shellcrash_name)}
+    if {p for p in offline_files if p.startswith("third-party/sources/")} != locked_sources:
+        fail("offline source archive set differs from the committed lock")
     missing_offline = sorted(OFFLINE_ONLY - set(offline_files))
     if missing_offline:
         fail(f"offline archive is missing required path: {missing_offline[0]}")
@@ -750,9 +761,9 @@ def verify_distribution(dist: pathlib.Path, repo: pathlib.Path, version: str, co
         fail("offline Mihomo license checksum mismatch")
     if sha256_bytes(offline_files["third-party/licenses/shellcrash-GPL-3.0-only.txt"]) != lock["shellcrash"]["license_sha256"]:
         fail("offline ShellCrash license checksum mismatch")
-    if sha256_bytes(offline_files[f"third-party/sources/{MIHOMO_SOURCE}"]) != lock["mihomo-linux-arm64"]["complete_source_sha256"]:
+    if sha256_bytes(offline_files[f"third-party/sources/{mihomo_name}"]) != lock["mihomo-linux-arm64"]["complete_source_sha256"]:
         fail("offline Mihomo complete source checksum mismatch")
-    if sha256_bytes(offline_files[f"third-party/sources/{SHELLCRASH_SOURCE}"]) != lock["shellcrash"]["complete_source_sha256"]:
+    if sha256_bytes(offline_files[f"third-party/sources/{shellcrash_name}"]) != lock["shellcrash"]["complete_source_sha256"]:
         fail("offline ShellCrash complete source checksum mismatch")
     for name in expected - {f"{source_name}.zip", f"{source_name}.tar.gz", f"{offline_name}.zip", f"{offline_name}.tar.gz"}:
         scan_internal(name, (dist / name).read_bytes())

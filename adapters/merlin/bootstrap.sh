@@ -35,6 +35,7 @@ service_rules_src="$kit_root/scripts/configure-shellcrash-service-rules.sh"
 service_health_src="$kit_root/scripts/service-health.sh"
 service_health_setup_src="$kit_root/scripts/configure-service-health.sh"
 service_health_preflight_src="$adapter_dir/service-health-preflight.sh"
+scheduled_ready_src="$adapter_dir/scheduled-ready.sh"
 self_heal_dst="$router_script_dir/home-edge-self-heal.sh"
 update_sub_dst="$router_script_dir/home-edge-update-sub.sh"
 runtime_evidence_dst="$router_script_dir/home-edge-subscription-runtime-evidence.sh"
@@ -49,6 +50,7 @@ service_rules_dst="$router_script_dir/home-edge-configure-service-rules.sh"
 service_health_dst="$router_script_dir/home-edge-service-health.sh"
 service_health_setup_dst="$router_script_dir/home-edge-configure-service-health.sh"
 service_health_preflight_dst="$router_script_dir/home-edge-service-health-preflight.sh"
+scheduled_ready_dst="$router_script_dir/home-edge-scheduled-ready.sh"
 bundle_dir="${BOOTSTRAP_BUNDLE_DIR:-$kit_root/bundle}"
 runtime_backup_dir="$state_dir/backups/runtime"
 protected_core_path="$state_dir/runtime/mihomo-linux-arm64.gz"
@@ -202,6 +204,7 @@ run() {
 [ -r "$service_health_src" ] || die "missing $service_health_src"
 [ -r "$service_health_setup_src" ] || die "missing $service_health_setup_src"
 [ -r "$service_health_preflight_src" ] || die "missing $service_health_preflight_src"
+[ -r "$scheduled_ready_src" ] || die "missing $scheduled_ready_src"
 
 which curl >/dev/null 2>&1 || log "WARN curl not found; ShellClash usually provides it"
 which jq >/dev/null 2>&1 || log "WARN jq not found; self-heal requires it"
@@ -270,12 +273,13 @@ run cp "$service_rules_src" "$service_rules_dst"
 run cp "$service_health_src" "$service_health_dst"
 run cp "$service_health_setup_src" "$service_health_setup_dst"
 run cp "$service_health_preflight_src" "$service_health_preflight_dst"
+run cp "$scheduled_ready_src" "$scheduled_ready_dst"
 for component in subscription-auto.sh subscription-tools.sh subscription-merge.jq configure-dashboard-defaults.sh dashboard-defaults.js; do
   run cp "$kit_root/scripts/$component" "$router_script_dir/home-edge-$component"
   run chmod 755 "$router_script_dir/home-edge-$component"
 done
 run chmod 600 "$policy_dst"
-run chmod 755 "$self_heal_dst" "$update_sub_dst" "$runtime_evidence_dst" "$verify_bundle_dst" "$reconcile_dst" "$secure_temp_dst" "$dns_config_dst" "$data_prefetch_dst" "$shellcrash_boot_dst" "$service_rules_dst" "$service_health_dst" "$service_health_setup_dst" "$service_health_preflight_dst"
+run chmod 755 "$self_heal_dst" "$update_sub_dst" "$runtime_evidence_dst" "$verify_bundle_dst" "$reconcile_dst" "$secure_temp_dst" "$dns_config_dst" "$data_prefetch_dst" "$shellcrash_boot_dst" "$service_rules_dst" "$service_health_dst" "$service_health_setup_dst" "$service_health_preflight_dst" "$scheduled_ready_dst"
 
 
 set_shellcrash_config() {
@@ -574,6 +578,12 @@ self_heal_json="$shellcrash_dir/jsons/config.json"
 if [ ! -s "\$self_heal_subscription" ] && [ ! -s "\$self_heal_yaml" ] && [ ! -s "\$self_heal_json" ]; then
   exit 0
 fi
+[ -f "$scheduled_ready_dst" ] && [ ! -L "$scheduled_ready_dst" ] || exit 1
+HOME_EDGE_STATE_ROOT="$state_dir" sh "$scheduled_ready_dst" --scheduled-ready || {
+  readiness_rc=\$?
+  [ "\$readiness_rc" -eq 75 ] && exit 0
+  exit "\$readiness_rc"
+}
 self_heal="$self_heal_dst"
 HEAL_DRY_RUN="\${HEAL_CRON_DRY_RUN:-1}" sh "\$self_heal"
 self_heal_status=\$?

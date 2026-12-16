@@ -227,19 +227,27 @@ func shUniqueJSON(raw []byte, fold bool) error {
 	return nil
 }
 
+func controllerEndpoint(endpoint string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", errors.New("controller must use loopback HTTP")
+	}
+	ip := net.ParseIP(u.Hostname())
+	if ip == nil || !ip.IsLoopback() || u.Port() == "" {
+		return "", errors.New("controller must use loopback HTTP")
+	}
+	return strings.TrimRight(endpoint, "/"), nil
+}
+
 func (r *serviceHealthRequest) validate() error {
 	if r.SchemaVersion != 1 || (r.Mode != "observe" && r.Mode != "auto") || len(r.Services) == 0 || len(r.Services) > 3 {
 		return errors.New("invalid service-health request")
 	}
-	u, err := url.Parse(r.API)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return errors.New("controller must use loopback HTTP")
+	api, err := controllerEndpoint(r.API)
+	if err != nil {
+		return err
 	}
-	ip := net.ParseIP(u.Hostname())
-	if ip == nil || !ip.IsLoopback() || u.Port() == "" {
-		return errors.New("controller must use loopback HTTP")
-	}
-	r.API = strings.TrimRight(r.API, "/")
+	r.API = api
 	if r.FailChecks == 0 {
 		r.FailChecks = 3
 	}

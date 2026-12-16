@@ -143,7 +143,7 @@ schema version 1 只允许下面六个不带引号的字段；摘要占位符必
 
 ```text
 schema_version=1
-core_version=v1.19.32
+core_version=v1.19.35
 core_raw_sha256=<64位小写十六进制>
 core_gzip_sha256=<64位小写十六进制>
 receipt_path=/jffs/.home-core-update-YYYYMMDD/result.env

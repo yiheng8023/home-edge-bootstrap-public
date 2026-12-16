@@ -28,6 +28,8 @@ case "$delay" in
   ''|*[!0-9]*) log "state=blocked reason=invalid_delay"; exit 1 ;;
 esac
 
+[ "$#" = 0 ] || exit 2
+
 [ -x "$crash_dir/start.sh" ] || {
   log "state=blocked reason=start_script_missing"
   exit 1
@@ -111,9 +113,33 @@ restore_core_link || {
   exit 1
 }
 
+# A late native start can finish while the core link is being restored.
+# Dispatching "start" on a running ShellCrash can stop that healthy instance.
+if pidof CrashCore >/dev/null 2>&1; then
+  log "state=ready reason=started_by_peer"
+  exit 0
+fi
+[ ! -e "$crash_dir/.dis_startup" ] && [ ! -e "$crash_dir/.start_error" ] && startup_tasks_safe || {
+  log "state=blocked reason=start_conditions_changed"
+  exit 1
+}
 log "state=starting reason=boot_recovery"
 if sh "$crash_dir/start.sh" start >>"$log_file" 2>&1; then
   log "state=dispatched"
+  # Successful dispatch is not proof of a running process. Do not repeat a
+  # potentially successful dispatch, even when observation times out.
+  count=0
+  while [ "$count" -lt 20 ]; do
+    if pidof CrashCore >/dev/null 2>&1; then
+      log "state=ready reason=core_observed"
+      exit 0
+    fi
+    [ ! -e "$crash_dir/.start_error" ] || break
+    sleep 1
+    count=$((count+1))
+  done
+  log "state=unconfirmed reason=core_not_observed"
+  exit 1
 else
   rc=$?
   log "state=failed reason=start_dispatch exit_code=$rc"

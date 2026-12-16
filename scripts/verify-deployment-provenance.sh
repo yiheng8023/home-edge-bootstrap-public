@@ -105,6 +105,13 @@ if [ -f "$install_dir/scripts/configure-shellcrash-service-rules.sh" ]; then
   [ "$(hash_file "$install_dir/scripts/configure-shellcrash-service-rules.sh")" = "$(hash_file "$service_rules_active")" ] || { emit drift; exit 0; }
 fi
 
+# The scheduling contract is optional on older kits.
+if [ -f "$install_dir/adapters/merlin/scheduled-ready.sh" ]; then
+  active="$script_dir/home-edge-scheduled-ready.sh"
+  [ -f "$active" ] && [ ! -L "$active" ] || { emit drift; exit 0; }
+  [ "$(hash_file "$install_dir/adapters/merlin/scheduled-ready.sh")" = "$(hash_file "$active")" ] || { emit drift; exit 0; }
+fi
+
 # Old kits remain valid; a kit that includes the updater must verify all its active helpers.
 if [ -f "$install_dir/scripts/service-health.sh" ]; then
   for mapping in \

@@ -14,13 +14,13 @@
 
 ## 精确发布表面
 
-每个版本化发布恰好包含九个契约文件。`v0.1.17` 对应：
+每个版本化发布恰好包含九个契约文件。`v0.1.18` 对应：
 
-- `home-edge-bootstrap-v0.1.17-source.zip`
-- `home-edge-bootstrap-v0.1.17-source.tar.gz`
-- `home-edge-bootstrap-v0.1.17-offline.zip`
-- `home-edge-bootstrap-v0.1.17-offline.tar.gz`
-- `mihomo-v1.19.32-source-complete.tar.gz`
+- `home-edge-bootstrap-v0.1.18-source.zip`
+- `home-edge-bootstrap-v0.1.18-source.tar.gz`
+- `home-edge-bootstrap-v0.1.18-offline.zip`
+- `home-edge-bootstrap-v0.1.18-offline.tar.gz`
+- `mihomo-v1.19.35-source-complete.tar.gz`
 - `shellcrash-1.9.4-source-complete.tar.gz`
 - `SBOM.spdx.json`
 - `RELEASE-MANIFEST.json`
@@ -97,6 +97,10 @@ Release 正文，历史下载矩阵会混入当前发布，相对链接也可能
 生成器的 `--source-ref` 选择包含 Release 正文的已审阅提交/tag，`--version` 选择用于校验
 仓库链接的发布 tag。正常新版本中两者应是同一个新 tag。勘误现有正文时必须显式指定后续
 已审阅 `--source-ref`，且不得暗示旧资源包含后续修复。
+
+## v0.1.18 受限发行契约
+
+分别核对发行文件、运行能力和设备状态。验证离线内核与来源锁、下载摘要、解压摘要、许可证和完整源码一致。核对部署归档只含适配器清单、许可和来源记录，单独请求的离线载荷另计。验证定时任务就绪、延后和错误三种结果，缺少能力时保留手选。控制器绑定须检查重载前后状态、外部重载失效和手动选择保护。OpenWrt 只验证本地设备信息导出。以下版本记录按各自发布日期解读。
 
 ## v0.1.12 有限验收合同
 

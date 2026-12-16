@@ -18,13 +18,13 @@ automatically selected node is not evidence of stable egress identity.
 
 ## Exact Release Surface
 
-A versioned release contains exactly nine contracted files. For `v0.1.17`, they are:
+A versioned release contains exactly nine contracted files. For `v0.1.18`, they are:
 
-- `home-edge-bootstrap-v0.1.17-source.zip`
-- `home-edge-bootstrap-v0.1.17-source.tar.gz`
-- `home-edge-bootstrap-v0.1.17-offline.zip`
-- `home-edge-bootstrap-v0.1.17-offline.tar.gz`
-- `mihomo-v1.19.32-source-complete.tar.gz`
+- `home-edge-bootstrap-v0.1.18-source.zip`
+- `home-edge-bootstrap-v0.1.18-source.tar.gz`
+- `home-edge-bootstrap-v0.1.18-offline.zip`
+- `home-edge-bootstrap-v0.1.18-offline.tar.gz`
+- `mihomo-v1.19.35-source-complete.tar.gz`
 - `shellcrash-1.9.4-source-complete.tar.gz`
 - `SBOM.spdx.json`
 - `RELEASE-MANIFEST.json`
@@ -109,6 +109,10 @@ The renderer's `--source-ref` selects the reviewed commit/tag containing the Rel
 `--version` selects the release tag against which repository links are validated. They are normally
 the same new tag. A correction to an existing body must explicitly name a later reviewed
 `--source-ref`; it must not imply that old assets contain later fixes.
+
+## v0.1.18 limited distribution contract
+
+Check release files, runtime capabilities and device state separately. Verify the core against the source lock, download and expanded digests, licenses and complete source. Check the deployment archive against the adapter list plus license and provenance, allowing only explicitly requested runtime files. Exercise ready, deferred and error results. Verify binding before and after reload, invalidation after external reload and manual selection preservation. OpenWrt coverage remains limited to local board exports. Earlier contracts describe their respective versions.
 
 ## v0.1.12 Limited Acceptance Contract
 

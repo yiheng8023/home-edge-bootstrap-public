@@ -2,12 +2,139 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestBindingIdentityRequiresAdapterEvidence(t *testing.T) {
+	for _, raw := range []string{
+		`{"version":"v1.19.34"}`, `{"meta":false,"version":"v1.19.35"}`,
+		`{"meta":"true","version":"v1.19.35"}`, `{"meta":true,"version":1}`,
+		`{"meta":true,"version":"unknown"}`, `{"meta":true,"version":" a\n"}`,
+		`{"meta":true,"version":"v1","Version":"v2"}`, `{"meta":true,"meta":false,"version":"v1"}`,
+		`{"meta":true,"version":"` + strings.Repeat("v", 129) + `"}`,
+	} {
+		if _, err := bindingBuild([]byte(raw)); err == nil {
+			t.Fatalf("ambiguous controller identity accepted: %s", raw)
+		}
+	}
+}
+
+func TestBindingCapabilityIsIndependentOfReleaseNumber(t *testing.T) {
+	for _, build := range []string{"v1.19.34", "1.19.35", "v1.19.35", "v27.4.123-rc.9+test", "nightly-abcdef"} {
+		t.Run(build, func(t *testing.T) {
+			f := newHealthFixture(t)
+			f.version = build
+			r, in, out := bindingFixtureRequest(t, f)
+			writeBindingRequest(t, in, r)
+			if err := runServiceBindCheck([]string{in, out + ".plan"}); err != nil {
+				t.Fatal(err)
+			}
+			var plan struct {
+				Status string `json:"binding_preflight"`
+				Hash   string `json:"probe_sha256"`
+			}
+			raw, _ := os.ReadFile(out + ".plan")
+			if json.Unmarshal(raw, &plan) != nil || plan.Status != "passed" || len(plan.Hash) != 64 || f.reloads != 0 || len(f.puts) != 0 {
+				t.Fatal("preflight must return a read-only probe")
+			}
+			r.ExpectedProbe = plan.Hash
+			writeBindingRequest(t, in, r)
+			if err := runServiceBindReload([]string{in, out}); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ = os.ReadFile(out)
+			var receipt serviceLoadedBinding
+			want := build
+			if build == "1.19.35" {
+				want = "v" + build
+			}
+			if decodeServiceLoadedBinding(raw, &receipt) != nil || receipt.UpstreamVersion != want || f.reloads != 1 {
+				t.Fatal("binding failed to record observed build")
+			}
+			f.r.LoadedBindingFile, f.r.FailChecks = out, 1
+			if got := f.tick().Services[0]; got.State != "repaired" || len(f.puts) != 1 {
+				t.Fatalf("compatible build failed dedicated repair: %+v", got)
+			}
+		})
+	}
+}
+
+func TestBindingMissingCapabilitiesObserveWithoutMutation(t *testing.T) {
+	for _, kind := range []string{"missing-identity", "missing-id", "duplicate-id", "dynamic-provider"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newHealthFixture(t)
+			r, in, out := bindingFixtureRequest(t, f)
+			switch kind {
+			case "missing-identity":
+				f.version = ""
+			case "missing-id", "duplicate-id":
+				p := f.g["bad"]
+				p.ID = ""
+				if kind == "duplicate-id" {
+					p.ID = strings.ToUpper(f.g["good"].ID)
+				}
+				f.g["bad"] = p
+				if err := shWriteJSON(r.BeforeGraphFile, map[string]any{"proxies": f.g}, false); err != nil {
+					t.Fatal(err)
+				}
+			case "dynamic-provider":
+				if err := os.WriteFile(f.r.RuntimeConfig, []byte(healthRuntimeConfig+"\nproxy-providers: {dynamic: {type: file, path: nodes.yaml}}\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				r.ExpectedRuntimeHash, _ = shConfigHash(f.r.RuntimeConfig)
+			}
+			writeBindingRequest(t, in, r)
+			if err := runServiceBindCheck([]string{in, out}); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := os.ReadFile(out)
+			if !strings.Contains(string(raw), `"binding_preflight":"observe_only"`) || strings.Contains(string(raw), "probe_sha256") {
+				t.Fatal("missing evidence authorized reload")
+			}
+			if err := runServiceBindReload([]string{in, out + ".receipt"}); err == nil || f.reloads != 0 || len(f.puts) != 0 {
+				t.Fatal("unsupported subject reloaded")
+			}
+		})
+	}
+}
+
+func TestBindingProbeRejectsDriftBeforeReload(t *testing.T) {
+	for _, kind := range []string{"build", "config", "core"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newHealthFixture(t)
+			r, in, out := bindingFixtureRequest(t, f)
+			writeBindingRequest(t, in, r)
+			if err := runServiceBindCheck([]string{in, out + ".plan"}); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := os.ReadFile(out + ".plan")
+			var plan map[string]any
+			if json.Unmarshal(raw, &plan) != nil {
+				t.Fatal("no probe")
+			}
+			r.ExpectedProbe = plan["probe_sha256"].(string)
+			switch kind {
+			case "build":
+				f.version = "v99.8.7"
+			case "config":
+				f.liveInterface = "new-egress"
+			case "core":
+				if err := os.WriteFile(r.CorePath, []byte("another core binary"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeBindingRequest(t, in, r)
+			if err := runServiceBindReload([]string{in, out}); err == nil || f.reloads != 0 || len(f.puts) != 0 {
+				t.Fatal("stale preflight authorized reload")
+			}
+		})
+	}
+}
 
 // The controller fixture models fresh UUIDs on a synchronous config reload.
 // Unlike the driver's pre-seeded receipts, these tests exercise the real
@@ -137,7 +264,7 @@ func TestServiceBindingControlledReloadAndDriver(t *testing.T) {
 }
 
 func TestServiceBindingRefusesBeforeReload(t *testing.T) {
-	for _, kind := range []string{"source-drift", "graph-drift", "unknown-version", "missing-instance", "proxy-provider", "rule-mode", "missing-core", "duplicate-request", "remote-controller"} {
+	for _, kind := range []string{"source-drift", "graph-drift", "missing-build", "missing-instance", "proxy-provider", "rule-mode", "missing-core", "duplicate-request", "remote-controller"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newHealthFixture(t)
 			r, in, out := bindingFixtureRequest(t, f)
@@ -146,8 +273,8 @@ func TestServiceBindingRefusesBeforeReload(t *testing.T) {
 				os.WriteFile(f.r.RuntimeConfig, []byte(healthRuntimeConfig+"\nrevision: 2\n"), 0600)
 			case "graph-drift":
 				f.change("Manual", "good")
-			case "unknown-version":
-				f.version = "v1.19.35"
+			case "missing-build":
+				f.version = ""
 			case "missing-instance":
 				p := f.g["bad"]
 				p.ID = ""
@@ -181,7 +308,7 @@ func TestServiceBindingRefusesBeforeReload(t *testing.T) {
 }
 
 func TestServiceBindingUncertainOrUnverifiedReloadHasNoReceipt(t *testing.T) {
-	for _, kind := range []string{"unchanged-instances", "failed-but-applied", "post-source-change", "post-core-change", "post-graph-unavailable", "post-mode-change", "duplicate-instances"} {
+	for _, kind := range []string{"unchanged-instances", "failed-but-applied", "post-source-change", "post-core-change", "post-graph-unavailable", "post-mode-change", "post-version-change", "duplicate-instances"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newHealthFixture(t)
 			r, in, out := bindingFixtureRequest(t, f)
@@ -198,6 +325,8 @@ func TestServiceBindingUncertainOrUnverifiedReloadHasNoReceipt(t *testing.T) {
 				f.onReload = func() { os.WriteFile(r.CorePath, []byte("changed-core-binary"), 0700) }
 			case "post-graph-unavailable":
 				f.onReload = func() { f.graphUnavailable = true }
+			case "post-version-change":
+				f.onReload = func() { f.version = "v9.0.0" }
 			case "post-mode-change":
 				f.onReload = func() { f.mode = "direct" }
 			case "duplicate-instances":

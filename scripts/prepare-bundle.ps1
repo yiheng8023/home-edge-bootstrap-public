@@ -1,6 +1,6 @@
 param(
-  [string]$MihomoVersion = "v1.19.32",
-  [string]$ShellCrashVersion = "1.9.4",
+  [string]$MihomoVersion = "",
+  [string]$ShellCrashVersion = "",
   [string]$BundleDir = "",
   [switch]$Force,
   [switch]$KeepCompressedSource,
@@ -15,6 +15,25 @@ if (-not $BundleDir) {
 }
 $BundleDir = (New-Item -ItemType Directory -Force $BundleDir).FullName
 
+$LockPath = Join-Path $Repo 'config\third-party-lock.json'
+$HaveLock = Test-Path -LiteralPath $LockPath -PathType Leaf
+if (-not $HaveLock) { $LockPath = Join-Path $Repo 'config\sbom.json' }
+$Pins = (Get-Content -Raw -Encoding UTF8 -LiteralPath $LockPath | ConvertFrom-Json).components
+function Get-ReviewedPin([string]$Id, [string]$Requested) {
+  $Entries = @($Pins | Where-Object { $_.id -ceq $Id })
+  if ($Entries.Count -ne 1) { throw "Missing or duplicate component pin for $Id" }
+  $Entry = $Entries[0]
+  $Asset = if ($HaveLock) { $Entry.source_asset_sha256 } else { $Entry.source_sha256 }
+  $Payload = if ($HaveLock) { $Entry.payload_sha256 } else { $Entry.bundle_sha256 }
+  if ($Entry.version -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9.+_-]{0,95}\z' -or
+      $Asset -cnotmatch '\A[0-9a-f]{64}\z' -or $Payload -cnotmatch '\A[0-9a-f]{64}\z' -or
+      ($Requested -and $Requested -cne $Entry.version)) { throw "Invalid or mismatched component pin for $Id" }
+  [pscustomobject]@{Version=$Entry.version; Asset=$Asset; Payload=$Payload}
+}
+$MihomoPin = Get-ReviewedPin 'mihomo-linux-arm64' $MihomoVersion
+$ShellPin = Get-ReviewedPin 'shellcrash' $ShellCrashVersion
+$MihomoVersion = $MihomoPin.Version
+$ShellCrashVersion = $ShellPin.Version
 $MihomoAsset = "mihomo-linux-arm64-$MihomoVersion.gz"
 $ShellCrashAsset = "ShellCrash.tar.gz"
 $MihomoUrl = "https://github.com/MetaCubeX/mihomo/releases/download/$MihomoVersion/$MihomoAsset"
@@ -25,19 +44,19 @@ $MihomoOut = Join-Path $BundleDir "mihomo-linux-arm64"
 $ShellCrashOut = Join-Path $BundleDir $ShellCrashAsset
 $ManifestOut = Join-Path $BundleDir "MANIFEST.json"
 $ShaOut = Join-Path $BundleDir "SHA256SUMS"
-$SbomOut = Join-Path $Repo "config\sbom.json"
 
 function Download-File {
   param(
     [string]$Url,
-    [string]$Path
+    [string]$Path,
+    [string]$Staged
   )
   if ((Test-Path -LiteralPath $Path) -and -not $Force) {
-    Write-Host "Keeping existing $Path"
+    Copy-Item -LiteralPath $Path -Destination $Staged
     return
   }
   Write-Host "Downloading $Url"
-  Invoke-WebRequest -Uri $Url -OutFile $Path
+  Invoke-WebRequest -Uri $Url -OutFile $Staged
 }
 
 function Expand-Gzip {
@@ -45,10 +64,6 @@ function Expand-Gzip {
     [string]$Source,
     [string]$Destination
   )
-  if ((Test-Path -LiteralPath $Destination) -and -not $Force) {
-    Write-Host "Keeping existing $Destination"
-    return
-  }
   Write-Host "Expanding $Source -> $Destination"
   $inStream = [IO.File]::OpenRead($Source)
   try {
@@ -76,13 +91,31 @@ function Hash-File {
   (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-Download-File -Url $MihomoUrl -Path $MihomoGz
-Download-File -Url $ShellCrashUrl -Path $ShellCrashOut
-Expand-Gzip -Source $MihomoGz -Destination $MihomoOut
-
-$mihomoHash = Hash-File $MihomoOut
-$mihomoGzHash = Hash-File $MihomoGz
-$shellCrashHash = Hash-File $ShellCrashOut
+$Stage = Join-Path $BundleDir ('.prepare.' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $Stage)
+$GzStage = Join-Path $Stage $MihomoAsset
+$CoreStage = Join-Path $Stage 'mihomo-linux-arm64'
+$ShellStage = Join-Path $Stage $ShellCrashAsset
+try {
+  Download-File -Url $MihomoUrl -Path $MihomoGz -Staged $GzStage
+  Download-File -Url $ShellCrashUrl -Path $ShellCrashOut -Staged $ShellStage
+  $mihomoGzHash = Hash-File $GzStage
+  $shellCrashHash = Hash-File $ShellStage
+  if ($mihomoGzHash -cne $MihomoPin.Asset -or $shellCrashHash -cne $ShellPin.Asset -or $shellCrashHash -cne $ShellPin.Payload) {
+    throw 'Release asset mismatch. Review the pins or refresh stale downloads with -Force.'
+  }
+  Expand-Gzip -Source $GzStage -Destination $CoreStage
+  $mihomoHash = Hash-File $CoreStage
+  if ($mihomoHash -cne $MihomoPin.Payload) { throw 'Mihomo payload mismatch' }
+  Move-Item -LiteralPath $CoreStage -Destination $MihomoOut -Force
+  Move-Item -LiteralPath $ShellStage -Destination $ShellCrashOut -Force
+  if ($KeepCompressedSource) { Move-Item -LiteralPath $GzStage -Destination $MihomoGz -Force }
+} finally {
+  foreach ($File in @($GzStage,$CoreStage,$ShellStage)) {
+    if (Test-Path -LiteralPath $File -PathType Leaf) { Remove-Item -LiteralPath $File }
+  }
+  [IO.Directory]::Delete($Stage, $false)
+}
 
 $shaLines = @(
   "$mihomoHash  mihomo-linux-arm64",
@@ -123,68 +156,16 @@ $manifestJson = (($manifest | ConvertTo-Json -Depth 6) -replace "`r`n", "`n")
 $utf8NoBom = [Text.UTF8Encoding]::new($false)
 [IO.File]::WriteAllText($ManifestOut, $manifestJson + "`n", $utf8NoBom)
 
-$sbom = [ordered]@{
-  schema_version = 1
-  format = "home-edge-sbom"
-  generated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
-  scope = "offline-router-runtime-bundle"
-  authority_boundary = "Local hashes prove checkout integrity only; upstream authenticity requires upstream release/signature/checksum review when available."
-  components = @(
-    [ordered]@{
-      id = "mihomo-linux-arm64"
-      name = "mihomo"
-      type = "runtime-binary"
-      version = $MihomoVersion
-      target_arch = "linux-arm64"
-      source_repository = "MetaCubeX/mihomo"
-      source_asset = $MihomoAsset
-      source_url = $MihomoUrl
-      source_sha256 = $mihomoGzHash
-      bundle_path = "bundle/mihomo-linux-arm64"
-      bundle_sha256 = $mihomoHash
-      bundle_size_bytes = (Get-Item -LiteralPath $MihomoOut).Length
-      license = "upstream-reviewed-required"
-      upstream_authenticity = "not_attested_by_this_repo"
-      replacement_policy = "Replace only through scripts/prepare-bundle with reviewed release notes, regenerated MANIFEST/SHA256SUMS/SBOM, and passing local verification."
-    },
-    [ordered]@{
-      id = "shellcrash"
-      name = "ShellCrash"
-      type = "router-runtime-manager-archive"
-      version = $ShellCrashVersion
-      target_arch = "router-shell"
-      source_repository = "juewuy/ShellCrash"
-      source_asset = $ShellCrashAsset
-      source_url = $ShellCrashUrl
-      source_sha256 = $shellCrashHash
-      bundle_path = "bundle/ShellCrash.tar.gz"
-      bundle_sha256 = $shellCrashHash
-      bundle_size_bytes = (Get-Item -LiteralPath $ShellCrashOut).Length
-      license = "upstream-reviewed-required"
-      upstream_authenticity = "not_attested_by_this_repo"
-      replacement_policy = "Replace only through scripts/prepare-bundle with reviewed release notes, regenerated MANIFEST/SHA256SUMS/SBOM, and passing local verification."
-    }
-  )
-}
-$sbomJson = (($sbom | ConvertTo-Json -Depth 8) -replace "`r`n", "`n")
-[IO.File]::WriteAllText($SbomOut, $sbomJson + "`n", $utf8NoBom)
-
-if (-not $KeepCompressedSource) {
-  Remove-Item -LiteralPath $MihomoGz -Force -ErrorAction SilentlyContinue
-}
-
 if (-not $SkipVerify) {
-  $verifyScript = Join-Path $Repo "scripts\verify-bundle.sh"
+  if ((Hash-File $MihomoOut) -cne $MihomoPin.Payload -or (Hash-File $ShellCrashOut) -cne $ShellPin.Payload) {
+    throw 'Installed bundle digest mismatch'
+  }
   if (Get-Command sh -ErrorAction SilentlyContinue) {
-    $repoForSh = $Repo.Replace("\", "/")
-    & sh -lc "cd '$repoForSh' && sh scripts/verify-bundle.sh"
-    if ($LASTEXITCODE -ne 0) {
-      throw "bundle verification failed"
-    }
+    & sh (Join-Path $PSScriptRoot 'verify-bundle.sh').Replace('\', '/') $BundleDir.Replace('\', '/')
+    if ($LASTEXITCODE -ne 0) { throw 'Bundle verification failed' }
   } else {
-    Write-Warning "sh not found; skipping scripts/verify-bundle.sh"
+    Write-Warning 'Payload hashes verified. Install a POSIX shell to run the archive structure checks.'
   }
 }
 
 Write-Host "Bundle ready: $BundleDir"
-Write-Host "Remember: binaries are git-ignored by default; use git add -f bundle/mihomo-linux-arm64 bundle/ShellCrash.tar.gz when you intentionally want clone-and-go offline restore."

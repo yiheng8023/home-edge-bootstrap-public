@@ -3,9 +3,9 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "home-edge-bootstrap-public-source",
-  "documentNamespace": "https://github.com/yiheng8023/home-edge-bootstrap-public/sbom/source-structure-v0.1.5",
+  "documentNamespace": "https://github.com/yiheng8023/home-edge-bootstrap-public/sbom/source-structure-v0.1.18",
   "creationInfo": {
-    "created": "2026-10-05T00:00:00Z",
+    "created": "2026-12-16T00:00:00Z",
     "creators": [
       "Tool: home-edge-bootstrap-public-structural-sbom"
     ]
@@ -28,7 +28,7 @@
     {
       "name": "Mihomo runtime component",
       "SPDXID": "SPDXRef-Package-Mihomo",
-      "versionInfo": "v1.19.32",
+      "versionInfo": "v1.19.35",
       "downloadLocation": "https://github.com/MetaCubeX/mihomo",
       "filesAnalyzed": false,
       "licenseConcluded": "GPL-3.0-only",
@@ -37,19 +37,19 @@
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "c80df2ca5159567804da883401e0118908fc1155e05df2baf3dbd4d3ecfc3754"
+          "checksumValue": "482a2c247334e892356598d956d492067d100cc7cc874145b0e0c96e4529db13"
         }
       ],
       "externalRefs": [
         {
           "referenceCategory": "OTHER",
           "referenceType": "vcs-url",
-          "referenceLocator": "git+https://github.com/MetaCubeX/mihomo@88dcbf7f1614a67c3b36b848ee3592dfa92ada36"
+          "referenceLocator": "git+https://github.com/MetaCubeX/mihomo@af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0"
         },
         {
           "referenceCategory": "OTHER",
           "referenceType": "complete-source-sha256",
-          "referenceLocator": "0a993f5a3ba732879a1bc51f38aec05f54918ddf08649e706cf0ab40f1cce17f"
+          "referenceLocator": "a6f6b7eff7654acc2939b0a90cc4516242f77147fda4c4e88f6ce8013d97ccec"
         },
         {
           "referenceCategory": "OTHER",

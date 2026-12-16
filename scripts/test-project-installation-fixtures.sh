@@ -273,12 +273,11 @@ test "$(cat "$apply_root/jffs/home-edge-bootstrap.prev/operator")" = user-backup
 # Only self-heal observation and host/cron tools are stubbed; adapter path binding,
 # installation, stable-state migration and lifecycle registration remain real.
 custom_root="$tmp/custom-adapter"; custom_kit="$tmp/custom-kit"
-mkdir -p "$custom_root/jffs/scripts" "$custom_root/jffs/ShellCrash" "$custom_kit/adapters/merlin" "$custom_kit/config" "$custom_kit/scripts" "$tmp/adapter-bin"
-cp "$repo/bootstrap.sh" "$custom_kit/bootstrap.sh"
-cp "$repo/adapters/merlin/bootstrap.sh" "$custom_kit/adapters/merlin/bootstrap.sh"
-cp "$repo/adapters/merlin/service-health-preflight.sh" "$custom_kit/adapters/merlin/service-health-preflight.sh"
-cp "$repo/config/policy.env" "$custom_kit/config/policy.env"
-cp -a "$repo/scripts/." "$custom_kit/scripts/"
+mkdir -p "$custom_root/jffs/scripts" "$custom_root/jffs/ShellCrash" "$tmp/adapter-bin"
+while IFS= read -r item; do
+  mkdir -p "$(dirname "$custom_kit/$item")" || exit 1
+  cp "$repo/$item" "$custom_kit/$item"
+done <"$repo/adapters/merlin/router-files.txt"
 printf '#!/bin/sh\n# HEAL_DRY_RUN fixture; no network observation.\nexit 0\n' >"$custom_kit/scripts/self-heal.sh"
 printf '#!/bin/sh\nexit 22\n' >"$tmp/adapter-bin/curl"
 cat >"$tmp/adapter-bin/cru" <<'EOF'

@@ -139,7 +139,13 @@ exit 0
   }
   foreach ($Name in @('README.md', 'README.zh-CN.md', 'bootstrap.sh')) { Copy-Item -LiteralPath (Join-Path $Repo $Name) -Destination $FixtureRepo }
   foreach ($Name in @('deploy-merlin.ps1', 'check-project-installation.ps1', 'new-deployment-provenance.ps1')) { Copy-Item -LiteralPath (Join-Path $Repo "scripts/$Name") -Destination (Join-Path $FixtureRepo 'scripts') }
-  Copy-Item -LiteralPath (Join-Path $Repo 'adapters/merlin/lib/installation-state.sh') -Destination (Join-Path $FixtureRepo 'adapters/merlin/lib')
+  $List = 'adapters/merlin/router-files.txt'
+  $RouterItems = @(Get-Content -LiteralPath (Join-Path $Repo $List))
+  foreach ($Item in ($RouterItems + $List)) {
+    $Target = Join-Path $FixtureRepo $Item
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Target) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Repo $Item) -Destination $Target
+  }
   $UnicodePolicy = 'selector=' + [char]0x8282 + [char]0x70b9 + [char]0x8def + [char]0x7531 + "`n"
   [IO.File]::WriteAllText((Join-Path $FixtureRepo 'config/policy.local'), $UnicodePolicy, (New-Object Text.UTF8Encoding($false)))
   $FixtureLibrary = Join-Path $FixtureRepo 'adapters/merlin/lib/installation-state.sh'
@@ -175,6 +181,9 @@ exit 0
         $Start.RedirectStandardError = $true
         $CallerPath = $env:PATH
         $Start.EnvironmentVariables['PATH'] = $TarShimDir + ';' + $CallerPath
+        # ProcessStartInfo doesn't normalize pwsh's module path for Windows
+        # PowerShell. Let the child locate its own built-in cmdlets.
+        $Start.EnvironmentVariables.Remove('PSModulePath')
         $Child = New-Object Diagnostics.Process
         $Child.StartInfo = $Start
         try {
@@ -186,7 +195,7 @@ exit 0
           $NativeOutput = $Stdout.GetAwaiter().GetResult() + $Stderr.GetAwaiter().GetResult()
         } finally { $Child.Dispose() }
         if ($env:PATH -cne $CallerPath) { throw 'Local tar failure seam changed the caller PATH' }
-        if (-not (Test-Path -LiteralPath (Join-Path $TarShimDir 'bundle-tar.failed')) -or $NativeOutput -notmatch 'Failed to create temporary runtime bundle archive') { throw 'Local runtime archive failure seam was not exercised' }
+        if (-not (Test-Path -LiteralPath (Join-Path $TarShimDir 'bundle-tar.failed')) -or $NativeOutput -notmatch 'Failed to create temporary runtime bundle archive') { throw "Local runtime archive failure seam was not exercised by $NativeHost`n$NativeOutput" }
       } else {
         $ErrorActionPreference = 'Continue'
         $NativeOutput = & $NativeHost @RunArgs 2>&1 | Out-String
@@ -210,7 +219,10 @@ exit 0
         New-Item -ItemType Directory -Force -Path $Extract | Out-Null
         & tar -xzf (Join-Path $NativeRoot 'archive.2.tgz') -C $Extract
         if ($LASTEXITCODE -ne 0) { throw 'Native archive extraction failed' }
-        foreach ($Name in @('config/policy.local', 'scripts/deploy-merlin.ps1', 'adapters/merlin/lib/installation-state.sh')) {
+        foreach ($Name in @('config/policy.local','scripts/deploy-merlin.ps1','docs','tools','README.md')) {
+          if (Test-Path -LiteralPath (Join-Path $Extract $Name)) { throw "Host file in router archive: $Name" }
+        }
+        foreach ($Name in $RouterItems) {
           if ((Get-FileHash -LiteralPath (Join-Path $Extract $Name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $FixtureRepo $Name)).Hash) { throw "Native transported bytes changed: $Name" }
         }
         foreach ($Line in Get-Content -LiteralPath (Join-Path $Extract 'DEPLOYMENT-CONTENT-SHA256SUMS')) {

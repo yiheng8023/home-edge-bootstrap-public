@@ -103,6 +103,7 @@ EOF
   cp "$repo/scripts/verify-deployment-provenance.sh" "$install/scripts/verify-deployment-provenance.sh"
   mkdir -p "$install/adapters/merlin"
   printf '%s\n' '#!/bin/sh' 'echo service-health-preflight' >"$install/adapters/merlin/service-health-preflight.sh"
+  printf '%s\n' '#!/bin/sh' 'echo scheduled-ready' >"$install/adapters/merlin/scheduled-ready.sh"
   sh "$repo/scripts/new-deployment-provenance.sh" "$install" "$source_root"
 
   cp "$install/config/policy.env" "$scripts/home-edge-policy.env"
@@ -119,6 +120,7 @@ EOF
   cp "$install/scripts/service-health.sh" "$scripts/home-edge-service-health.sh"
   cp "$install/scripts/configure-service-health.sh" "$scripts/home-edge-configure-service-health.sh"
   cp "$install/adapters/merlin/service-health-preflight.sh" "$scripts/home-edge-service-health-preflight.sh"
+  cp "$install/adapters/merlin/scheduled-ready.sh" "$scripts/home-edge-scheduled-ready.sh"
   printf '%s\n' '#!/bin/sh' 'exit 0' >"$scripts/home-edge-self-heal-cron.sh"
   chmod 755 "$scripts"/home-edge-*.sh
   write_bridge "$scripts/home-edge-policy.local"
@@ -216,7 +218,7 @@ cmp "$tmp/policy.before" "$apply_root/jffs/home-edge-bootstrap-state/policy.loca
 [ ! -e "$apply_root/jffs/home-edge-bootstrap.rollback.1" ] || fail "rollback kit remained"
 [ ! -e "$apply_root/jffs/home-edge-bootstrap.failed.2" ] || fail "failed kit remained"
 [ ! -e "$apply_root/jffs/home-edge-bootstrap.tmp.3" ] || fail "temporary kit remained"
-for helper in home-edge-policy.env home-edge-policy.local home-edge-self-heal.sh home-edge-update-sub.sh home-edge-subscription-runtime-evidence.sh home-edge-verify-bundle.sh home-edge-reconcile-self-heal.sh home-edge-secure-temp.sh home-edge-configure-dns.sh home-edge-prefetch-shellcrash-data.sh home-edge-start-shellcrash.sh home-edge-configure-service-rules.sh home-edge-self-heal-cron.sh home-edge-service-health.sh home-edge-configure-service-health.sh home-edge-service-health-preflight.sh; do
+for helper in home-edge-policy.env home-edge-policy.local home-edge-self-heal.sh home-edge-update-sub.sh home-edge-subscription-runtime-evidence.sh home-edge-verify-bundle.sh home-edge-reconcile-self-heal.sh home-edge-secure-temp.sh home-edge-configure-dns.sh home-edge-prefetch-shellcrash-data.sh home-edge-start-shellcrash.sh home-edge-configure-service-rules.sh home-edge-self-heal-cron.sh home-edge-service-health.sh home-edge-configure-service-health.sh home-edge-service-health-preflight.sh home-edge-scheduled-ready.sh; do
   [ ! -e "$apply_root/jffs/scripts/$helper" ] || fail "fixed helper remained: $helper"
 done
 [ ! -s "$apply_root/tmp/cru.state" ] || fail "cron registration remained"

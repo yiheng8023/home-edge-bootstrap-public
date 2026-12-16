@@ -75,13 +75,14 @@ else
 fi
 
 eval "$($python_cmd - "$lock" "$platform_os" "$platform_arch" <<'PY'
-import json, pathlib, shlex, sys
+import json, pathlib, re, shlex, sys
 d=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 if d.get('schema_version') != 1 or len(d.get('components', [])) != 2: raise SystemExit('invalid third-party lock structure')
 by={x.get('id'):x for x in d['components']}
 if set(by) != {'mihomo-linux-arm64','shellcrash'}: raise SystemExit('required component lock missing or duplicated')
 for key,prefix in [('mihomo-linux-arm64','MIHOMO'),('shellcrash','SHELLCRASH')]:
     c=by[key]
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,95}', str(c.get('version',''))): raise SystemExit('invalid component version')
     for field in ('version','source_repository','source_commit','payload_sha256','license_sha256'):
         print(f"{prefix}_{field.upper()}={shlex.quote(str(c[field]))}")
 acq=d.get('source_acquisition')
@@ -325,10 +326,10 @@ canonical_archive() {
   GOPRIVATE= GONOPROXY= GONOSUMDB= \
     "$go_command" run "$canonical_archiver" "$1" "$2" "$3" "$4"
 }
-mihomo_archive="$stage/third-party/sources/mihomo-v1.19.32-complete-source.tar.gz"
-shellcrash_archive="$stage/third-party/sources/shellcrash-1.9.4-complete-source.tar.gz"
-canonical_archive "$mihomo_tree" "$mihomo_archive" mihomo-v1.19.32-source "$mihomo_epoch"
-canonical_archive "$shellcrash_tree" "$shellcrash_archive" shellcrash-1.9.4-source "$shellcrash_epoch"
+mihomo_archive="$stage/third-party/sources/mihomo-${MIHOMO_VERSION}-complete-source.tar.gz"
+shellcrash_archive="$stage/third-party/sources/shellcrash-${SHELLCRASH_VERSION}-complete-source.tar.gz"
+canonical_archive "$mihomo_tree" "$mihomo_archive" mihomo-${MIHOMO_VERSION}-source "$mihomo_epoch"
+canonical_archive "$shellcrash_tree" "$shellcrash_archive" shellcrash-${SHELLCRASH_VERSION}-source "$shellcrash_epoch"
 mihomo_archive_sha=$(sha256_file "$mihomo_archive")
 "$python_cmd" - "$stage/third-party/mihomo/SOURCE-PREPARATION.json" "$MIHOMO_VERSION" "$MIHOMO_SOURCE_REPOSITORY" "$MIHOMO_SOURCE_COMMIT" "$go_version" "$GO_LOCK_OS" "$GO_LOCK_ARCH" "$GO_LOCK_ARCHIVE" "$GO_LOCK_ARCHIVE_SHA256" "$(basename "$mihomo_archive")" "$mihomo_archive_sha" <<'PY'
 import json,pathlib,sys
@@ -343,6 +344,6 @@ mv "$stage" "$output"
 trap - EXIT HUP INT TERM
 echo 'third_party_source_state=ready'
 echo "mihomo_source_commit=$MIHOMO_SOURCE_COMMIT"
-echo "mihomo_source_sha256=$(sha256_file "$output/third-party/sources/mihomo-v1.19.32-complete-source.tar.gz")"
+echo "mihomo_source_sha256=$(sha256_file "$output/third-party/sources/mihomo-${MIHOMO_VERSION}-complete-source.tar.gz")"
 echo "shellcrash_source_commit=$SHELLCRASH_SOURCE_COMMIT"
-echo "shellcrash_source_sha256=$(sha256_file "$output/third-party/sources/shellcrash-1.9.4-complete-source.tar.gz")"
+echo "shellcrash_source_sha256=$(sha256_file "$output/third-party/sources/shellcrash-${SHELLCRASH_VERSION}-complete-source.tar.gz")"

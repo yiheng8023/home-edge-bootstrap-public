@@ -43,6 +43,8 @@ macOS/Linux shell：
 sh scripts/prepare-bundle.sh
 ```
 
+准备脚本读取已复核的版本与摘要。优先读取 `config/third-party-lock.json`，没有该文件时读取 `config/sbom.json` 的组件清单。POSIX 脚本需要 Python 3。脚本先核对下载件和解压件，再写入载荷、`MANIFEST.json` 和 `SHA256SUMS`。原清单保持不变。缓存校验失败时先核对来源，再用 PowerShell 的 `-Force` 或 POSIX 的 `FORCE=1` 重新下载同一版本。
+
 在无网络环境中校验：
 
 ```sh

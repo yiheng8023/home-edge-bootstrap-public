@@ -26,7 +26,6 @@ api=${SUBSCRIPTION_API:-http://127.0.0.1:${native_port:-9999}}
 canary_api=${SUBSCRIPTION_CANARY_API:-http://127.0.0.1:19999}
 probe=${SUBSCRIPTION_AUTO_PROBE_URL:-http://www.gstatic.com/generate_204}
 uplink_probe=${SUBSCRIPTION_UPLINK_PROBE_URL:-https://example.com}
-data_dir=${HOME_EDGE_SHELLCRASH_DIR:-/jffs/ShellCrash}
 auto_dir="$state/subscription-auto"
 status="$auto_dir/status.json"
 transactions="$auto_dir/transactions"
@@ -276,6 +275,18 @@ case "$mode" in
   *) fail unsupported_mode;;
 esac
 [ "$enabled" = 1 ] || { say disabled; exit 0; }
+# Adapter contract: 0 ready, 75 defer without changing state, other error.
+# Recovery, status and explicit operations do not depend on readiness.
+if [ "$mode" = --tick ]; then
+  readiness=${HOME_EDGE_SCHEDULED_READY:-$here/home-edge-scheduled-ready.sh}
+  [ -f "$readiness" ] && [ ! -L "$readiness" ] || fail readiness_helper_missing
+  HOME_EDGE_STATE_ROOT="$state" sh "$readiness" --scheduled-ready || {
+    readiness_rc=$?
+    [ "$readiness_rc" -eq 75 ] || fail readiness_check_failed
+    say deferred
+    exit 0
+  }
+fi
 [ "$boot_id" != unknown ] || fail boot_identity_unavailable
 mkdir -p "$auto_dir" "$transactions"; chmod 700 "$auto_dir" "$transactions"
 acquire

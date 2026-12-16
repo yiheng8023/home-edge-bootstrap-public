@@ -2,6 +2,37 @@
 
 [English](../RELEASE_NOTES.md) · [首页](../../README.zh-CN.md)
 
+## v0.1.18（2026-12-17）
+
+- **自动选择先验证能力。** 计划阶段只读检查控制器、规则模式和内联节点身份。只有明确授权重载、确认实例已更新且配置和手动选择保持一致，才建立绑定。能力不足时保留观察和手选，重启或外部重载后需要重新确认。
+- **缩小路由器安装范围。** 电脑按梅林适配器清单打包。测试、文档、构建工具和本地缓存留在电脑上。路由器保留运行、校验、维护和回滚所需文件。
+- **复用固件能力。** 优先沿用原生启动和定时任务。时钟、内核或恢复事务未就绪时，定时写入等到下次检查。必要时只读查询固件已配置的时间服务器，无新增常驻进程。
+- 离线包更新为 Mihomo v1.19.35，ShellCrash 保持 1.9.4。准备工具核对下载件和解压后的摘要，保留原软件清单。旧版和新版内核均有独立测试，具体设备仍需现场验证。
+- **已有安装**请一起更新项目脚本和适配器。使用服务健康功能时按[服务分流指南](SERVICE_ROUTING.md)同步更新 yamlbridge，先预览再决定是否绑定。项目更新保留现有内核和手动选择，独立客户端代理仍可单独使用。
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.18-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.18-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.18-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.18-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.35-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/mihomo-v1.19.35-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.18-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.18-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.18-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.18-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.35-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
 ## v0.1.17（2026-12-12）
 
 - 节点更新会同时核对持久配置和运行配置。仅当两份配置都没有对应节点时，才排除要求跳过证书校验的新增节点。其他节点仍须通过原有检查。

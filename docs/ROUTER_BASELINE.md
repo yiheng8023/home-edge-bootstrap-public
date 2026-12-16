@@ -156,7 +156,7 @@ Schema version 1 has exactly these six unquoted fields (replace the digest place
 
 ```text
 schema_version=1
-core_version=v1.19.32
+core_version=v1.19.35
 core_raw_sha256=<64 lowercase hexadecimal characters>
 core_gzip_sha256=<64 lowercase hexadecimal characters>
 receipt_path=/jffs/.home-core-update-YYYYMMDD/result.env

@@ -95,10 +95,8 @@ case "$1" in
  core-test)
    [ "${MOCK_CORE_TEST_FAIL:-0}" = 0 ] || exit 1
    printf '{}\n' >"$3"; exit 0 ;;
- decode)
-   if [ "${MOCK_PROVIDER_UNSUPPORTED:-0}" = 1 ]; then printf '{"proxies":[{"name":"TokyoPro"}],"proxy-providers":{"live":{}}}\n'
-   else printf '{"proxies":[{"name":"TokyoPro"}]}\n'; fi >"$3"; exit 0 ;;
  service-bind-reload)
+   jq -e '.expected_probe_sha256 == ("a"*64)' "$2" >/dev/null || exit 88
    [ ! -e "$3" ] || exit 89
    printf 'BIND\n' >>"$FIXTURE_ROOT/api.calls"
    if [ "${MOCK_LATER_EDIT:-0}" = 1 ]; then printf '# later user edit\n' >"$FIXTURE_ROOT/yamls/rules.yaml"; fi
@@ -106,7 +104,11 @@ case "$1" in
    cp "$FIXTURE_ROOT/graph.after.json" "$FIXTURE_ROOT/graph.json"
    [ "${MOCK_BIND_POST_FAIL:-0}" != 1 ] || exit 23
    printf '{"kind":"mihomo-inline-loaded-binding/v1","runtime_sha256":"fixture"}\n' >"$3"; exit 0 ;;
- service-bind-check) printf '{"binding_preflight":"passed"}\n' >"$3"; exit 0 ;;
+ service-bind-check)
+   [ "${MOCK_PREFLIGHT:-passed}" != error ] || exit 1
+   result=${MOCK_PREFLIGHT:-passed}
+   [ "${MOCK_PROVIDER_UNSUPPORTED:-0}" != 1 ] || result=observe_only
+   jq -n --arg result "$result" '{schema_version:1,binding_preflight:$result,runtime_reload_state:"not_requested",probe_sha256:(if $result=="passed" then "a"*64 else null end)}' >"$3"; exit $? ;;
  service-health-validate) cp "$2" "$3"; exit 0 ;;
  service-setup) ;;
  *) exit 90 ;;
@@ -124,12 +126,10 @@ EOF
 cat >"$tmp/bin/curl" <<'EOF'
 #!/bin/sh
 method=GET
-version=0
 while [ "$#" -gt 0 ]; do
-  case "$1" in -X) method=$2; shift ;; */version) version=1 ;; esac
+  case "$1" in -X) method=$2; shift ;; */version) exit 91 ;; esac
   shift
 done
-[ "$version" -eq 0 ] || { printf '{"version":"%s"}\n' "${MOCK_VERSION:-1.19.34}"; exit; }
 printf '%s\n' "$method" >>"$FIXTURE_ROOT/api.calls"
 if [ "$method" = PUT ]; then
   if [ "${MOCK_LATER_EDIT:-0}" = 1 ]; then printf '# later user edit\n' >"$FIXTURE_ROOT/yamls/rules.yaml"; fi
@@ -192,6 +192,11 @@ unchanged_sources() { sha256sum -c "$tmp/before.sha" >/dev/null 2>&1; }
 reset_sources
 run_setup --plan >"$tmp/plan.out" || fail 'plan failed'
 grep -q '^service_health_setup_state=planned$' "$tmp/plan.out" || fail 'missing planned state'
+grep -q '^repair_capability=requires_controlled_reload$' "$tmp/plan.out" || fail 'plan claimed a verified active binding'
+# Release asset pins belong in the supply chain, never in the live gate.
+if grep -Eq '(^|[^0-9.])[0-9]+[.][0-9]+[.][0-9]+([^0-9.]|$)' "$repo/scripts/configure-service-health.sh" "$repo/tools/yamlbridge/service_binding.go"; then
+  fail 'exact release literal in live binding code'
+fi
 unchanged_sources || fail 'plan changed sources'
 [ ! -e "$tmp/state/service-health.json" ] && [ ! -e "$tmp/state/service-health-setup.pending" ] || fail 'plan installed state'
 ! grep -q '^PUT$' "$tmp/api.calls" || fail 'plan called controller mutation'
@@ -200,8 +205,13 @@ if (MOCK_WRONG_EXE=1 run_setup --plan) >"$tmp/wrong-exe.out" 2>&1; then fail 'pi
 if (MOCK_CORE_TEST_FAIL=1 run_setup --plan) >"$tmp/core-fail.out" 2>&1; then fail 'failed bounded core validation accepted'; fi
 (SERVICE_HEALTH_MODE=observe SERVICE_HEALTH_GOOGLE_MODE=manual run_setup --plan) >"$tmp/manual-plan.out" || fail 'manual observe plan failed'
 grep -q '^gemini_initial_mode=manual$' "$tmp/manual-plan.out" || fail 'manual plan mode lost'
-(MOCK_VERSION=1.19.33 run_setup --plan) >"$tmp/version-plan.out" || fail 'unsupported version observation plan rejected'
-grep -q '^repair_capability=observe_only$' "$tmp/version-plan.out" || fail 'unsupported version claimed repair capability'
+(MOCK_PREFLIGHT=observe_only run_setup --plan) >"$tmp/unsupported-plan.out" || fail 'unsupported capability plan rejected'
+grep -q '^repair_capability=observe_only$' "$tmp/unsupported-plan.out" || fail 'unsupported controller claimed repair capability'
+grep -q '^service_health_mode=observe$' "$tmp/unsupported-plan.out" || fail 'unsupported controller retained auto mode'
+for preflight in error unexpected; do
+  if (MOCK_PREFLIGHT="$preflight" SERVICE_HEALTH_CONFIRM=APPLY run_setup --apply) >"$tmp/preflight-error.out" 2>&1; then fail 'bad preflight authorized setup'; fi
+  [ ! -e "$tmp/state/service-health-setup.pending" ] || fail 'failed preflight started transaction'
+done
 if run_setup --apply >"$tmp/without-token.out" 2>&1; then fail 'apply accepted missing opt-in'; fi
 unchanged_sources || fail 'missing-token apply wrote sources'
 mkdir "$tmp/write.lock"

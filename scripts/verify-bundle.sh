@@ -82,8 +82,9 @@ if [ -s "$bundle_dir/ShellCrash.tar.gz" ]; then
   tar_verbose=$(secure_tmp_file "${TMPDIR:-/tmp}/home-edge-shellcrash-verbose.XXXXXX") || tar_verbose=""
   if [ -z "$tar_list" ] || [ -z "$tar_verbose" ]; then
     fail "cannot create secure temporary archive inspection files"
-  elif tar -tzf "$bundle_dir/ShellCrash.tar.gz" >"$tar_list" 2>/dev/null &&
-       tar -tvzf "$bundle_dir/ShellCrash.tar.gz" >"$tar_verbose" 2>/dev/null; then
+  # GNU tar treats a Windows drive letter followed by ':' as a remote host.
+  elif tar -tzf - <"$bundle_dir/ShellCrash.tar.gz" >"$tar_list" 2>/dev/null &&
+       tar -tvzf - <"$bundle_dir/ShellCrash.tar.gz" >"$tar_verbose" 2>/dev/null; then
     entry_count=$(wc -l <"$tar_list" | tr -d ' ')
     case "$entry_count" in ""|*[!0-9]*) fail "cannot count ShellCrash archive entries" ;; esac
     [ "${entry_count:-0}" -le 4096 ] || fail "ShellCrash archive has too many entries"

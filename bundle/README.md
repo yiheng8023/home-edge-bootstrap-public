@@ -1,7 +1,6 @@
 # bundle/ — offline payload (breaks the chicken-and-egg)
 
-These files let a fresh router install **without any pre-existing wall**. They are git-ignored by
-default (large, arch-specific); to make the kit truly clone-and-go, vendor them intentionally:
+The private checkout carries the reviewed ARM64 payload and ShellCrash archive. To prepare a fresh copy, update the reviewed component pins in `config/sbom.json` first. The preparation script reads that file without rewriting it.
 
 ```powershell
 .\scripts\prepare-bundle.ps1

@@ -2,6 +2,37 @@
 
 [简体中文](zh-CN/RELEASE_NOTES.md) · [Home](../README.md)
 
+## v0.1.18 (2026-12-17)
+
+- **Check capabilities before automatic selection.** PLAN reads controller identity, rule mode and inline node identities. Binding requires an authorized reload, fresh instances, consistent settings and preserved manual choices. Missing capabilities leave observation and manual control available. Restart or external reload requires a new binding.
+- **Reduce router storage.** The host packages the Merlin adapter's file list. Tests, documentation, build tools and local caches stay on the host. The router retains runtime, verification, maintenance and recovery files.
+- **Reuse native services.** Prefer firmware startup and scheduling. Scheduled writes wait for the clock, runtime and recovery state. The adapter can query configured time peers without setting the clock or adding a daemon.
+- Offline packages now carry Mihomo v1.19.35 and ShellCrash 1.9.4. Preparation checks downloaded and expanded bytes and preserves the component inventory. Isolated tests on both the prior and new core do not establish support for every device.
+- **Existing installations** should update the project scripts and adapter together. For service health, refresh yamlbridge as described in [Service routing](SERVICE_ROUTING.md) and review PLAN before deciding whether to bind. Project-only upgrades preserve the installed core and manual selections. Independent client proxies remain optional.
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.18-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.18-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.18-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.18-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.35-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/mihomo-v1.19.35-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.18-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.18-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.18-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.18-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.35-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
 ## v0.1.17 (2026-12-12)
 
 - The node updater compares both saved and running profiles. It excludes a new node requesting skipped certificate verification only when neither profile knows that node. All remaining nodes still go through the existing checks.

@@ -186,18 +186,13 @@ The `mihomo-isolated` adapter is the default for legacy core/config/node probe r
 
 The adapter must verify router-originated bypass before attributing a result to a candidate. The current reference check requires the existing nonzero runtime routing mark, no nftables executable, and empty accepting IPv4 `nat`/`mangle` OUTPUT chains. With source IPv6 enabled it also checks the corresponding IPv6 OUTPUT chains, then supplies the verified dual-stack prerequisite. The backend preserves source IPv6 choices; absent or inconsistent mark/IPv6 evidence returns unknown instead of disabling IPv6 or trying new firewall marks. Other interception topologies require a verified adapter.
 
-Automatic control additionally requires the private receipt referenced by `loaded_binding_file`.
-The implemented binding is limited to **Mihomo v1.19.34 inline proxy instances**: the controlled
-`service-bind-reload` path performs a real, authorized reload and checks source-file/core identity,
-canonical `GET /configs`, changed inline instance IDs and subsequent continuity. An instance ID is
-not a parameter fingerprint. Missing bindings or source/core/config/instance drift report
-`loaded_definition_unverified` or `loaded_definition_changed` and reduce the driver to
-observe-only/unknown. A restart or external reload needs an explicitly controlled rebind; the tool
-does not reconstruct authority from names, unchanged file bytes or an old receipt. Do not fabricate
-a binding file to bypass this gate. `proxy-providers` remain ineligible for this automatic binding;
-`rule-providers` are allowed subject to static-target and ownership checks. The generic proxy
-observer needs no such receipt because it has no automatic control. The pinned offline core may be
-an older version; new helpers do not upgrade it or imply that its auto-control gate passes.
+Automatic control also requires a private receipt at `loaded_binding_file`. Release pins identify the files distributed with the project. Runtime eligibility depends on observed capabilities.
+
+1. PLAN calls `service-bind-check` to read controller identity and version, rule mode, `GET /configs`, inline instance IDs, source and core. A passing check grants no write authority.
+2. Only authorized APPLY can call `service-bind-reload`. The driver checks the preflight digest again before a write, then verifies fresh instances, settings and existing manual selections. Instance IDs establish continuity only.
+3. Missing capabilities allow observation only. Invalid requests or untrusted inputs stop the operation. Missing or changed bindings yield `loaded_definition_unverified` or `loaded_definition_changed` and observe-only/unknown. A restart or external reload requires an explicitly controlled rebind even if names and files match.
+
+`proxy-providers` remain ineligible. Static-target and ownership checks apply to `rule-providers`. Generic observers have no selection authority and need no binding. Updating tools does not upgrade the core, verify signed-in conversations or enable automatic repair.
 
 The probe performs a bounded TLS-verified GET and examines the response body. A clear Gemini country rejection can therefore be `region_denied` even with HTTP 200. A request with no response or a proxy gateway failure can be `transport_failed`. Cancelled work, oversized/incomplete bodies, authentication, browser challenges, HTTP 429, generic policy errors and unrecognized pages stay unknown and do not initiate failover. Unknown breaks the consecutive failure sequence. An eligible repeated failure still requires an independently positive candidate before any switch; post-switch verification and ownership checks bound rollback/recovery, and unresolved writes retain pending state.
 

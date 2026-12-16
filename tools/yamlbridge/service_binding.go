@@ -23,7 +23,10 @@ import (
 )
 
 const loadedBindingKind = "mihomo-inline-loaded-binding/v1"
-const loadedBindingVersion = "v1.19.34"
+
+// Missing capabilities are safe to describe in a read-only plan. A failed
+// request or a moving target must instead stop setup, even in observe mode.
+var errBindingUnsupported = errors.New("binding_capability_unavailable")
 
 type serviceBindRequest struct {
 	SchemaVersion       int    `json:"schema_version"`
@@ -33,6 +36,7 @@ type serviceBindRequest struct {
 	CorePath            string `json:"core_path"`
 	ExpectedRuntimeHash string `json:"expected_runtime_sha256"`
 	BeforeGraphFile     string `json:"expected_before_graph_file"`
+	ExpectedProbe       string `json:"expected_probe_sha256,omitempty"`
 }
 type serviceLoadedBinding struct {
 	SchemaVersion   int               `json:"schema_version"`
@@ -66,12 +70,13 @@ func bindingInlineNames(path string) ([]string, error) {
 	}
 	// Rule providers supply matchers only; their target remains in the static
 	// RULE-SET rule. Proxy providers independently replace node instances.
-	for _, key := range []string{"proxy-providers"} {
-		if value, exists := doc[key]; exists && value != nil {
-			m, ok := value.(map[string]any)
-			if !ok || len(m) > 0 {
-				return nil, errors.New("binding_provider_unsupported")
-			}
+	if value := doc["proxy-providers"]; value != nil {
+		m, ok := value.(map[string]any)
+		if !ok {
+			return nil, errors.New("binding_source_invalid")
+		}
+		if len(m) > 0 {
+			return nil, errBindingUnsupported
 		}
 	}
 	proxies, ok := doc["proxies"].([]any)
@@ -98,8 +103,8 @@ func bindingUUID(id string) bool {
 	if len(id) != 36 || id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-' || id[14] != '4' || !strings.ContainsRune("89abAB", rune(id[19])) {
 		return false
 	}
-	_, err := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
-	return err == nil
+	raw, err := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
+	return err == nil && len(raw) == 16
 }
 func bindingGraph(raw []byte) (serviceHealthGraph, error) {
 	var v struct {
@@ -110,15 +115,43 @@ func bindingGraph(raw []byte) (serviceHealthGraph, error) {
 	}
 	return v.Proxies, nil
 }
-func (c *serviceHealthController) bindingVersion(ctx context.Context) bool {
+
+// The release string identifies the observed controller. It does not predict
+// support. Keep opaque build labels and normalize only the historical numeric
+// spelling so already-issued receipts remain usable on the same instance.
+func bindingBuild(raw []byte) (string, error) {
+	var fields map[string]json.RawMessage
+	if len(raw) > 65536 || shUniqueJSON(raw, true) != nil || json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return "", errors.New("binding_identity_invalid")
+	}
+	var meta bool
+	var version string
+	if json.Unmarshal(fields["meta"], &meta) != nil || !meta ||
+		json.Unmarshal(fields["version"], &version) != nil || len(version) == 0 || len(version) > 128 || strings.EqualFold(version, "unknown") {
+		return "", errBindingUnsupported
+	}
+	for i, r := range version {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || i > 0 && strings.ContainsRune(".+-_", r)) {
+			return "", errBindingUnsupported
+		}
+	}
+	if version[0] >= '0' && version[0] <= '9' {
+		version = "v" + version
+	}
+	return version, nil
+}
+
+func (c *serviceHealthController) bindingVersion(ctx context.Context) (string, error) {
 	raw, err := c.request(ctx, "GET", "/version", nil)
-	if err != nil || shUniqueJSON(raw, false) != nil {
-		return false
+	if err != nil {
+		return "", errors.New("binding_identity_unavailable")
 	}
-	var v struct {
-		Version string `json:"version"`
-	}
-	return json.Unmarshal(raw, &v) == nil && "v"+strings.TrimPrefix(v.Version, "v") == loadedBindingVersion
+	return bindingBuild(raw)
+}
+
+func (c *serviceHealthController) sameBindingVersion(ctx context.Context, expected string) bool {
+	version, err := c.bindingVersion(ctx)
+	return err == nil && version == expected
 }
 func (c *serviceHealthController) bindingConfigs(ctx context.Context) (string, error) {
 	raw, err := c.request(ctx, "GET", "/configs", nil)
@@ -148,7 +181,7 @@ func (c *serviceHealthController) loadedDefinition(ctx context.Context, r servic
 		return "loaded_definition_unverified"
 	}
 	var binding serviceLoadedBinding
-	if decodeServiceLoadedBinding(raw, &binding) != nil || binding.SchemaVersion != 1 || binding.Kind != loadedBindingKind || binding.UpstreamVersion != loadedBindingVersion || binding.CoreIdentity != shCoreIdentity(r.CorePath) {
+	if decodeServiceLoadedBinding(raw, &binding) != nil || binding.SchemaVersion != 1 || binding.Kind != loadedBindingKind || binding.UpstreamVersion == "" || binding.CoreIdentity != shCoreIdentity(r.CorePath) {
 		return "loaded_definition_unverified"
 	}
 	hash, err := shConfigHash(r.RuntimeConfig)
@@ -166,10 +199,10 @@ func (c *serviceHealthController) loadedDefinition(ctx context.Context, r servic
 	for _, name := range names {
 		id := binding.NodeInstances[name]
 		proxy, exists := g[name]
-		if !exists || !bindingUUID(id) || proxy.ID != id || seen[id] {
+		if !exists || !bindingUUID(id) || proxy.ID != id || seen[strings.ToLower(id)] {
 			return "loaded_definition_changed"
 		}
-		seen[id] = true
+		seen[strings.ToLower(id)] = true
 	}
 	for _, spec := range r.Services {
 		if group, exists := g[spec.AutoSelector]; exists {
@@ -180,7 +213,7 @@ func (c *serviceHealthController) loadedDefinition(ctx context.Context, r servic
 			}
 		}
 	}
-	if !c.bindingVersion(ctx) {
+	if !c.sameBindingVersion(ctx, binding.UpstreamVersion) {
 		return "loaded_definition_unverified"
 	}
 	configs, err := c.bindingConfigs(ctx)
@@ -219,14 +252,17 @@ func bindServiceRuntime(ctx context.Context, request serviceBindRequest, c *serv
 	return inspectOrBindServiceRuntime(ctx, request, c, false)
 }
 
+// Bind the read-only probe to the controlled reload without issuing a receipt.
+func (b serviceLoadedBinding) probeDigest() string {
+	raw, _ := json.Marshal([]string{b.UpstreamVersion, b.CoreIdentity, b.RuntimeHash, b.ConfigsHash})
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:])
+}
+
 func inspectOrBindServiceRuntime(ctx context.Context, request serviceBindRequest, c *serviceHealthController, checkOnly bool) (serviceLoadedBinding, error) {
 	var empty serviceLoadedBinding
 	pre := func() (serviceLoadedBinding, error) { return empty, errors.New("binding_precondition_failed") }
 	if request.SchemaVersion != 1 || !filepath.IsAbs(request.RuntimeConfig) || !filepath.IsAbs(request.CorePath) || !filepath.IsAbs(request.BeforeGraphFile) || len(request.ExpectedRuntimeHash) != 64 {
-		return pre()
-	}
-	names, err := bindingInlineNames(request.RuntimeConfig)
-	if err != nil {
 		return pre()
 	}
 	hash, err := shConfigHash(request.RuntimeConfig)
@@ -247,22 +283,36 @@ func inspectOrBindServiceRuntime(ctx context.Context, request serviceBindRequest
 		return pre()
 	}
 	actual, err := c.graph(ctx)
-	if err != nil || !reflect.DeepEqual(actual, before) || !c.bindingVersion(ctx) {
+	if err != nil || !reflect.DeepEqual(actual, before) {
 		return pre()
 	}
-	if _, err = c.bindingConfigs(ctx); err != nil {
+	build, err := c.bindingVersion(ctx)
+	if err != nil {
+		return empty, err
+	}
+	names, err := bindingInlineNames(request.RuntimeConfig)
+	if err != nil {
+		return empty, err
+	}
+	beforeConfigs, err := c.bindingConfigs(ctx)
+	if err != nil {
 		return pre()
 	}
-	existing := 0
+	probe := serviceLoadedBinding{UpstreamVersion: build, RuntimeHash: hash, CoreIdentity: core, ConfigsHash: beforeConfigs}
+	if request.ExpectedProbe != "" && request.ExpectedProbe != probe.probeDigest() {
+		return pre()
+	}
+	previousIDs := map[string]bool{}
 	for _, name := range names {
 		if proxy, ok := before[name]; ok {
-			if !bindingUUID(proxy.ID) {
-				return pre()
+			key := strings.ToLower(proxy.ID)
+			if !bindingUUID(proxy.ID) || previousIDs[key] {
+				return empty, errBindingUnsupported
 			}
-			existing++
+			previousIDs[key] = true
 		}
 	}
-	if existing == 0 {
+	if len(previousIDs) == 0 {
 		return pre()
 	}
 	// Repeat the subject/source checks immediately before the one authorized
@@ -272,8 +322,12 @@ func inspectOrBindServiceRuntime(ctx context.Context, request serviceBindRequest
 	if err != nil || !reflect.DeepEqual(actual, before) || hashErr != nil || hash != currentHash || core != shCoreIdentity(request.CorePath) {
 		return pre()
 	}
+	currentConfigs, err := c.bindingConfigs(ctx)
+	if err != nil || currentConfigs != beforeConfigs || !c.sameBindingVersion(ctx, build) {
+		return pre()
+	}
 	if checkOnly {
-		return empty, nil
+		return probe, nil
 	}
 	// ShellCrash can launch with -d /jffs/... and -f /tmp/... . Mihomo rejects
 	// an explicit API path outside its safe roots even when that file is its
@@ -289,7 +343,7 @@ func inspectOrBindServiceRuntime(ctx context.Context, request serviceBindRequest
 	}
 	postFailure := func() (serviceLoadedBinding, error) { return empty, errors.New("binding_post_reload_unverified") }
 	after, err := c.graph(ctx)
-	if err != nil || !c.bindingVersion(ctx) {
+	if err != nil || !c.sameBindingVersion(ctx, build) {
 		return postFailure()
 	}
 	currentHash, err = shConfigHash(request.RuntimeConfig)
@@ -304,13 +358,11 @@ func inspectOrBindServiceRuntime(ctx context.Context, request serviceBindRequest
 	seen := map[string]bool{}
 	for _, name := range names {
 		proxy, ok := after[name]
-		if !ok || !bindingUUID(proxy.ID) || seen[proxy.ID] {
+		key := strings.ToLower(proxy.ID)
+		if !ok || !bindingUUID(proxy.ID) || seen[key] || previousIDs[key] {
 			return postFailure()
 		}
-		if previous, existed := before[name]; existed && previous.ID == proxy.ID {
-			return postFailure()
-		}
-		seen[proxy.ID] = true
+		seen[key] = true
 		instances[name] = proxy.ID
 	}
 	confirm, err := c.graph(ctx)
@@ -318,14 +370,14 @@ func inspectOrBindServiceRuntime(ctx context.Context, request serviceBindRequest
 		return postFailure()
 	}
 	lastConfigs, err := c.bindingConfigs(ctx)
-	if err != nil || lastConfigs != configs {
+	if err != nil || lastConfigs != configs || !c.sameBindingVersion(ctx, build) {
 		return postFailure()
 	}
 	lastHash, err := shConfigHash(request.RuntimeConfig)
 	if err != nil || lastHash != hash || core != shCoreIdentity(request.CorePath) {
 		return postFailure()
 	}
-	return serviceLoadedBinding{SchemaVersion: 1, Kind: loadedBindingKind, UpstreamVersion: loadedBindingVersion, RuntimeHash: hash, CoreIdentity: core, ConfigsHash: configs, NodeInstances: instances}, nil
+	return serviceLoadedBinding{SchemaVersion: 1, Kind: loadedBindingKind, UpstreamVersion: build, RuntimeHash: hash, CoreIdentity: core, ConfigsHash: configs, NodeInstances: instances}, nil
 }
 
 func runServiceBindReload(args []string) error {
@@ -353,8 +405,8 @@ func runServiceBindingCommand(args []string, checkOnly bool) error {
 	}
 	// Reuse endpoint validation without weakening the concrete adapter's loopback
 	// boundary. No request-controlled redirect or ambient proxy is used.
-	validation := serviceHealthRequest{SchemaVersion: 1, Mode: "observe", API: request.API, RuntimeConfig: request.RuntimeConfig, CorePath: request.CorePath, Services: []serviceHealthSpec{{Name: "gemini", Selector: "Edge-gemini", AutoSelector: "Edge-gemini-Auto"}}}
-	if validation.validate() != nil {
+	endpoint, err := controllerEndpoint(request.API)
+	if err != nil || request.RuntimeConfig == "" || request.CorePath == "" {
 		return errors.New("binding_request_invalid")
 	}
 	credential := ""
@@ -383,13 +435,16 @@ func runServiceBindingCommand(args []string, checkOnly bool) error {
 	defer cancel()
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
-	c := &serviceHealthController{api: validation.API, credential: credential, client: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}
+	c := &serviceHealthController{api: endpoint, credential: credential, client: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}
 	binding, err := inspectOrBindServiceRuntime(ctx, request, c, checkOnly)
+	if checkOnly && errors.Is(err, errBindingUnsupported) {
+		return shWriteJSON(args[1], map[string]any{"schema_version": 1, "binding_preflight": "observe_only", "runtime_reload_state": "not_requested"}, true)
+	}
 	if err != nil {
 		return err
 	}
 	if checkOnly {
-		return shWriteJSON(args[1], map[string]any{"schema_version": 1, "binding_preflight": "passed", "runtime_reload_state": "not_requested"}, true)
+		return shWriteJSON(args[1], map[string]any{"schema_version": 1, "binding_preflight": "passed", "runtime_reload_state": "not_requested", "probe_sha256": binding.probeDigest()}, true)
 	}
 	if err = shWriteJSONBounded(args[1], binding, true, 2*1024*1024); err != nil {
 		return errors.New("binding_output_failed_after_reload")

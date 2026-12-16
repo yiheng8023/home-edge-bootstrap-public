@@ -72,6 +72,7 @@ mkdir -p \
   "$fixture_payload/starts"
 cp "${MERLIN_ADAPTER_FIXTURE_SOURCE:-$repo/adapters/merlin/bootstrap.sh}" "$fixture_kit/adapters/merlin/bootstrap.sh"
 cp "$repo/adapters/merlin/service-health-preflight.sh" "$fixture_kit/adapters/merlin/service-health-preflight.sh"
+cp "$repo/adapters/merlin/scheduled-ready.sh" "$fixture_kit/adapters/merlin/scheduled-ready.sh"
 cp "$repo/config/policy.env" "$fixture_kit/config/policy.env"
 cp "$repo/scripts/self-heal.sh" "$fixture_kit/scripts/self-heal.sh"
 cp "$repo/scripts/update-sub.sh" "$fixture_kit/scripts/update-sub.sh"
@@ -368,6 +369,20 @@ echo test >"$scheduled/jffs/home-edge-bootstrap-state/SUBSCRIPTION.local"
 printf '%s\n' '#!/bin/sh' 'exit 7' >"$scheduled/jffs/scripts/home-edge-service-health.sh"
 chmod +x "$scheduled/jffs/scripts/home-edge-service-health.sh"
 [ -x "$scheduled/jffs/scripts/home-edge-service-health.sh" ] || fail "scheduled helper is not executable"
+ready="$scheduled/jffs/scripts/home-edge-scheduled-ready.sh"
+rm -f "$ready"
+printf '%s\n' '#!/bin/sh' 'exit 35' >"$scheduled/jffs/scripts/home-edge-start-shellcrash.sh"
+status=0
+sh "$scheduled/run.sh" || status=$?
+[ "$status" -eq 1 ] || fail "legacy starter should never be invoked by cron"
+printf '%s\n' '#!/bin/sh' '[ "$1" = --scheduled-ready ] || exit 35' 'exit 75' >"$ready"
+echo 'exit 42' >"$scheduled/jffs/scripts/home-edge-self-heal.sh"
+sh "$scheduled/run.sh" || fail "deferred readiness should leave scheduled writers idle"
+printf '%s\n' '#!/bin/sh' 'exit 32' >"$ready"
+status=0
+sh "$scheduled/run.sh" || status=$?
+[ "$status" -eq 32 ] || fail "readiness failure was ignored"
+printf '%s\n' '#!/bin/sh' '[ "$1" = --scheduled-ready ]' >"$ready"
 for primary in 0 9; do
   echo "exit $primary" >"$scheduled/jffs/scripts/home-edge-self-heal.sh"
   status=0

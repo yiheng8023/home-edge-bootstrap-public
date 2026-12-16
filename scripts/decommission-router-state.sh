@@ -33,6 +33,7 @@ home-edge-start-shellcrash.sh
 home-edge-configure-service-rules.sh
 home-edge-service-health.sh
 home-edge-configure-service-health.sh
+home-edge-scheduled-ready.sh
 home-edge-service-health-preflight.sh
 home-edge-self-heal-cron.sh
 home-edge-subscription-auto.sh

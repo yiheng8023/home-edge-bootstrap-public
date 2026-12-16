@@ -121,7 +121,7 @@ cleanup() {
   if [ -n "$work" ] && [ -d "$work" ] && [ ! -L "$work" ]; then
     for name in runtime.yaml groups.yaml rules.yaml manifest.json; do rm -f "$work/candidate/$name" 2>/dev/null || true; done
     rmdir "$work/candidate" 2>/dev/null || true
-    for name in request.json health.json health-validated.json health-services.json seeds.json profiles.json runtime.json version.json core-test.json core-test-report.json bind-request.json bind-check.json bind-check-report.json binding-error.log loaded.json graph.before.json graph.fresh.json graph.after.json selectors.before.json selectors.after.json sources.json curl.conf api.body core-test.log receipt.json yamlbridge; do rm -f "$work/$name" 2>/dev/null || true; done
+    for name in request.json health.json health-validated.json health-services.json seeds.json profiles.json core-test.json core-test-report.json bind-request.json bind-check.json bind-check-report.json binding-error.log loaded.json graph.before.json graph.fresh.json graph.after.json selectors.before.json selectors.after.json sources.json curl.conf api.body core-test.log receipt.json yamlbridge; do rm -f "$work/$name" 2>/dev/null || true; done
     rmdir "$work" 2>/dev/null || true
   fi
   if [ "$lock_owned" -eq 1 ]; then
@@ -359,20 +359,22 @@ jq -n --arg runtime "$runtime" --arg groups "$group_input" --arg rules "$rule_in
 jq -n --arg core "$core" --arg config "$work/candidate/runtime.yaml" --arg runtime_dir "$runtime_dir" \
   '{schema_version:1,core_path:$core,config_file:$config,runtime_dir:$runtime_dir,timeout_sec:20}' >"$work/core-test.json" || die 'cannot render bounded core validation request'
 "$bridge" core-test "$work/core-test.json" "$work/core-test-report.json" >/dev/null 2>&1 || die 'bounded candidate core validation failed'
-"$bridge" decode "$work/candidate/runtime.yaml" "$work/runtime.json" >/dev/null 2>&1 || die 'cannot inspect candidate adapter capability'
-curl --config "$work/curl.conf" --noproxy '*' --silent --fail --max-time 8 "$api/version" >"$work/version.json" 2>/dev/null || die 'controller version unavailable'
-[ "$(wc -c <"$work/version.json" | tr -d ' ')" -le 65536 ] || die 'controller version response too large'
+# The adapter owns capability discovery. A successful read-only check is
+# provisional until the controlled reload proves fresh, stable instances.
+candidate_hash=$(fingerprint "$work/candidate/runtime.yaml") || die 'cannot hash binding candidate'
+jq -n --arg api "$api" --arg secret "$secret" --arg runtime "$work/candidate/runtime.yaml" --arg core "$core" --arg hash "$candidate_hash" --arg before "$work/graph.before.json" \
+  '{schema_version:1,api:$api,secret_file:$secret,runtime_config:$runtime,core_path:$core,expected_runtime_sha256:$hash,expected_before_graph_file:$before}' >"$work/bind-check.json" || die 'cannot render binding preflight'
+"$bridge" service-bind-check "$work/bind-check.json" "$work/bind-check-report.json" >/dev/null || die 'read-only binding preflight failed; no files applied'
+capability=$(jq -er 'if .schema_version==1 and .runtime_reload_state=="not_requested" then .binding_preflight else empty end' "$work/bind-check-report.json") || die 'invalid binding preflight'
 binding_supported=0
-if jq -e '(.version=="v1.19.34" or .version=="1.19.34")' "$work/version.json" >/dev/null 2>&1 &&
-  jq -e '((.["proxy-providers"] // {})|type)=="object" and ((.["proxy-providers"] // {})|length)==0 and (.proxies|type)=="array" and (.proxies|length)>0' "$work/runtime.json" >/dev/null 2>&1; then
-  binding_supported=1
-else health_mode=observe; fi
-if [ "$binding_supported" -eq 1 ]; then
-  candidate_hash=$(fingerprint "$work/candidate/runtime.yaml") || die 'cannot hash binding candidate'
-  jq -n --arg api "$api" --arg secret "$secret" --arg runtime "$work/candidate/runtime.yaml" --arg core "$core" --arg hash "$candidate_hash" --arg before "$work/graph.before.json" \
-    '{schema_version:1,api:$api,secret_file:$secret,runtime_config:$runtime,core_path:$core,expected_runtime_sha256:$hash,expected_before_graph_file:$before}' >"$work/bind-check.json" || die 'cannot render binding preflight'
-  "$bridge" service-bind-check "$work/bind-check.json" "$work/bind-check-report.json" >/dev/null || die 'read-only binding preflight failed; no files applied'
-fi
+probe_hash=
+case "$capability" in
+  passed)
+    probe_hash=$(jq -er '.probe_sha256 | select(type=="string" and test("^[0-9a-f]{64}$"))' "$work/bind-check-report.json") || die 'missing binding probe identity'
+    binding_supported=1 ;;
+  observe_only) health_mode=observe ;;
+  *) die 'unrecognized binding preflight' ;;
+esac
 jq -n --arg mode "$health_mode" --arg api "$api" --arg secret "$secret" --arg runtime "$runtime" --arg core "$core" --arg state "$state/service-health-runtime" --arg binding "$binding" --slurpfile profiles "$work/profiles.json" --slurpfile preserved "$work/health-services.json" \
   '{schema_version:1,mode:$mode,api:$api,secret_file:$secret,runtime_config:$runtime,core_path:$core,state_dir:$state,loaded_binding_file:$binding,fail_checks:3,cooldown_sec:1800,max_attempts_per_hour:2,max_candidates:3,probe_timeout_sec:15,services:(($profiles[0]|map({name:.,selector:("Edge-"+.),auto_selector:("Edge-"+.+"-Auto")}))+$preserved[0])}' >"$work/health.json" || die 'cannot render health registration'
 if [ "$action" = plan ]; then
@@ -380,7 +382,7 @@ if [ "$action" = plan ]; then
   say 'candidate_core_validation=passed'
   say "service_health_mode=$health_mode"
   say "gemini_initial_mode=$google_mode"
-  if [ "$binding_supported" -eq 1 ]; then say 'repair_capability=loaded_binding_supported'; else say 'repair_capability=observe_only'; fi
+  if [ "$binding_supported" -eq 1 ]; then say 'repair_capability=requires_controlled_reload'; else say 'repair_capability=observe_only'; fi
   say 'runtime_reload_state=not_requested'
   exit 0
 fi
@@ -431,8 +433,8 @@ if [ "$apply_failed" -eq 0 ]; then
   apply_phase=binding_reload
   set_receipt_status reloading || apply_failed=1
   proposed_runtime=$(jq -er '.files[]|select(.role=="runtime")|.proposed_sha256' "$pending/receipt.json") || apply_failed=1
-  jq -n --arg api "$api" --arg secret "$secret" --arg runtime "$runtime" --arg core "$core" --arg hash "$proposed_runtime" --arg before "$pending/graph.before.json" \
-    '{schema_version:1,api:$api,secret_file:$secret,runtime_config:$runtime,core_path:$core,expected_runtime_sha256:$hash,expected_before_graph_file:$before}' >"$work/bind-request.json" || apply_failed=1
+  jq -n --arg api "$api" --arg secret "$secret" --arg runtime "$runtime" --arg core "$core" --arg hash "$proposed_runtime" --arg before "$pending/graph.before.json" --arg probe "$probe_hash" \
+    '{schema_version:1,api:$api,secret_file:$secret,runtime_config:$runtime,core_path:$core,expected_runtime_sha256:$hash,expected_before_graph_file:$before,expected_probe_sha256:$probe}' >"$work/bind-request.json" || apply_failed=1
   if [ "$apply_failed" -eq 0 ] && [ "$binding_supported" -eq 1 ]; then
     if ! "$bridge" service-bind-reload "$work/bind-request.json" "$work/loaded.json" >/dev/null 2>"$work/binding-error.log"; then
       apply_failed=1

@@ -2,6 +2,12 @@
 
 English source of truth. See `docs/zh-CN/SUBSCRIPTION_AUTOMATION.md` for the Chinese reading mapping.
 
+## Before a scheduled run
+
+Merlin runs `home-edge-scheduled-ready.sh` in the existing schedule. Pending recovery, an unstable core or a clearly invalid clock defer the tick and preserve state and manual selections. Recovery remains independent. If `scheduled_readiness=deferred` repeats, check the reported `reason`, pending transactions, running core, firmware clock settings and connectivity.
+
+A firmware sync indication is sufficient. On a zero flag, only a documented read-only query to configured time peers is allowed, with a wait of about seven seconds and at most two seconds of offset. A successful check is cached in RAM for at most one hour and rechecked after a reboot or clock step. Firmware without a flag receives a date sanity check labeled `plausible_only`. The project does not set the clock, change the sync flag or add a daemon.
+
 ## Purpose
 
 Changing proxy providers should be routine: replace the subscription credential, normalize it into a

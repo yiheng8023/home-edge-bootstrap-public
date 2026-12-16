@@ -47,6 +47,8 @@ macOS/Linux shell:
 sh scripts/prepare-bundle.sh
 ```
 
+Preparation reads reviewed versions and hashes from `config/third-party-lock.json` in a public checkout or the component inventory at `config/sbom.json` when the lock is absent. POSIX preparation requires Python 3. It checks downloaded and expanded files before installing payloads and writing `MANIFEST.json` and `SHA256SUMS`. It preserves the inventory. If a cached file fails verification, check the source, then redownload the same pin with PowerShell `-Force` or POSIX `FORCE=1`.
+
 Verify it without network access:
 
 ```sh
