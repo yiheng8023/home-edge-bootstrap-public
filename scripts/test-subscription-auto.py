@@ -90,7 +90,7 @@ finally:
 
 class Fixture:
     def __init__(self, parser, jq):
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix='home-edge-auto-test.', dir='/tmp'))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='home-edge-auto-test.', dir='/tmp')).resolve(strict=True)
         r = self.root
         (r/'runtime').mkdir()
         (r/'cache').mkdir()

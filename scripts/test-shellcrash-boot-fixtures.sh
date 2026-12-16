@@ -113,6 +113,9 @@ grep -q 'state=unconfirmed' "$silent/boot.log" || fail "missing unconfirmed proc
 
 # Run against an installed copy. Stubs never contact a network or change time.
 ready=$(make_root readiness)
+# macOS aliases /tmp to /private/tmp. Only the fixture root gets resolved.
+# The subscription worker must still reject symlinks in supplied paths.
+ready=$(CDPATH= cd -P "$ready" && pwd -P)
 mkdir "$ready/bin"
 cp "$repo/adapters/merlin/scheduled-ready.sh" "$ready/bin/home-edge-scheduled-ready.sh"
 cp "$repo/scripts/home-edge-secure-temp.sh" "$ready/bin/"
@@ -162,10 +165,21 @@ mkdir -p "$ready/jffs/home-edge-bootstrap-state/subscription-auto/transactions/t
 check_ready 1 1 1800000000 0 subscription_recovery_pending 75
 : >"$ready/jffs/home-edge-bootstrap-state/subscription-auto/transactions/tx-stale/rolled-back"
 check_ready 1 1 1800000000 0 firmware 0
-PATH="$fakebin:$PATH" MOCK_NOW=0 MOCK_NTP=0 PIDOF_RUNNING=1 \
-  SUBSCRIPTION_AUTO_ENABLED=1 SUBSCRIPTION_POLICY_FILE="$ready/no-policy" \
-  HOME_EDGE_STATE_ROOT="$ready/jffs/home-edge-bootstrap-state" HOME_EDGE_WRITE_LOCK_DIR="$ready/lock" \
-  sh "$ready/bin/home-edge-subscription-auto.sh" --tick >"$ready/tick" || fail "deferred subscription tick failed"
+run_tick() {
+  PATH="$fakebin:$PATH" MOCK_NOW=0 MOCK_NTP=0 PIDOF_RUNNING=1 \
+    SUBSCRIPTION_AUTO_ENABLED=1 SUBSCRIPTION_POLICY_FILE="$ready/no-policy" \
+    HOME_EDGE_SHELLCRASH_DIR="$ready/jffs/ShellCrash" \
+    SUBSCRIPTION_SOURCE_PROFILE="$ready/jffs/ShellCrash/yamls/config.yaml" \
+    SUBSCRIPTION_LIVE_PROFILE="$1/config.yaml" \
+    HOME_EDGE_STATE_ROOT="$ready/jffs/home-edge-bootstrap-state" HOME_EDGE_WRITE_LOCK_DIR="$ready/lock" \
+    sh "$ready/bin/home-edge-subscription-auto.sh" --tick
+}
+mkdir "$ready/run"
+if ln -s "$ready/run" "$ready/linked-run" 2>/dev/null && [ -L "$ready/linked-run" ]; then
+  if run_tick "$ready/linked-run" >"$ready/rejected" 2>&1; then fail "linked runtime accepted"; fi
+  grep -q 'subscription_auto=symbolic_link_boundary' "$ready/rejected" || fail "unexpected linked runtime result"
+fi
+run_tick "$ready/run" >"$ready/tick" || fail "deferred subscription tick failed"
 grep -q 'subscription_auto=deferred' "$ready/tick" && [ ! -e "$ready/lock" ] &&
   [ ! -e "$ready/jffs/home-edge-bootstrap-state/subscription-auto/status.json" ] || fail "deferred tick updated subscription state"
 echo "shellcrash_boot_fixture_tests=ok"
