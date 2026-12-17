@@ -177,12 +177,16 @@ func serviceProbeWithContext(ctx context.Context, profile, configPath, nodeName,
 	if !probePlatformSupported() {
 		return serviceProbeResult{Profile: profile, Node: nodeName, State: "unknown", Reason: "probe_precondition_failed", Precondition: "unsupported_platform"}, nil
 	}
-	return serviceProbeWithRuntime(profile, configPath, nodeName, corePath, timeout, serviceProbeRuntime{baseContext: ctx, start: startProbeCore, request: requestProbeFrontend, verifyBypass: func(mark int) bool {
+	return serviceProbeWithRuntime(profile, configPath, nodeName, corePath, timeout, isolatedRuntime(ctx))
+}
+
+func isolatedRuntime(ctx context.Context) serviceProbeRuntime {
+	return serviceProbeRuntime{baseContext: ctx, start: startProbeCore, request: requestProbeFrontend, verifyBypass: func(mark int) bool {
 		// The caller must first verify this existing mark against the router's
 		// OUTPUT bypass rules. A matching config value alone is not that proof.
 		v, err := strconv.Atoi(os.Getenv("HOME_EDGE_SERVICE_PROBE_BYPASS_MARK"))
 		return err == nil && mark > 0 && v == mark
-	}, verifyIPv6Bypass: func() bool { return os.Getenv("HOME_EDGE_SERVICE_PROBE_IPV6_BYPASS") == "verified" }})
+	}, verifyIPv6Bypass: func() bool { return os.Getenv("HOME_EDGE_SERVICE_PROBE_IPV6_BYPASS") == "verified" }}
 }
 
 func privateProbeDocument(path string) (map[string]any, error) {
@@ -383,12 +387,43 @@ func buildProbeConfigWithIPv6(configPath, nodeName, address, credential string, 
 	return cfg, mark, nil
 }
 
-func serviceProbeWithRuntime(profile, configPath, nodeName, corePath string, timeout time.Duration, runtime serviceProbeRuntime) (result serviceProbeResult, retErr error) {
-	result = serviceProbeResult{Profile: profile, Node: nodeName, State: "unknown", Reason: "probe_precondition_failed"}
+func serviceProbeWithRuntime(profile, configPath, nodeName, corePath string, timeout time.Duration, runtime serviceProbeRuntime) (serviceProbeResult, error) {
 	target, ok := probeTargets[profile]
 	if !ok {
-		return result, errors.New("unsupported service profile")
+		return serviceProbeResult{Profile: profile, Node: nodeName, State: "unknown", Reason: "probe_precondition_failed"}, errors.New("unsupported service profile")
 	}
+	var status int
+	var body []byte
+	var location string
+	var requestErr error
+	var expired bool
+	result, err := withIsolatedOutbound(configPath, nodeName, corePath, timeout, runtime, func(ctx context.Context, address string) {
+		status, body, location, requestErr = runtime.request(ctx, address, target)
+		expired = ctx.Err() != nil
+	})
+	result.Profile, result.Node = profile, nodeName
+	if err != nil || !result.EgressBound {
+		return result, err
+	}
+	if requestErr != nil {
+		result.State, result.Reason = classifyProbeRequestError(status, requestErr)
+		result.HTTPStatus = status
+		return result, nil
+	}
+	if expired {
+		result.Reason = "probe_deadline_exceeded"
+		result.EgressBound = false
+		return result, nil
+	}
+	result = classifyServiceResponse(profile, status, body, location)
+	result.Node, result.EgressBound = nodeName, true
+	return result, nil
+}
+
+// Both service and route measurements use the same reduced, authenticated
+// loopback listener. No controller mutations or production proxy fallback.
+func withIsolatedOutbound(configPath, nodeName, corePath string, timeout time.Duration, runtime serviceProbeRuntime, inspect func(context.Context, string)) (result serviceProbeResult, retErr error) {
+	result = serviceProbeResult{State: "unknown", Reason: "probe_precondition_failed"}
 	if timeout <= 0 || timeout > 2*time.Minute {
 		return result, errors.New("probe timeout out of range")
 	}
@@ -458,23 +493,11 @@ func serviceProbeWithRuntime(profile, configPath, nodeName, corePath string, tim
 		}
 	}()
 	proxy := &url.URL{Scheme: "http", Host: address, User: url.UserPassword("probe", credential)}
-	status, body, location, err := runtime.request(ctx, proxy.String(), target)
+	inspect(ctx, proxy.String())
 	if base.Err() != nil {
 		result.Reason = "probe_cancelled"
 		return result, nil
 	}
-	if err != nil {
-		result.State, result.Reason = classifyProbeRequestError(status, err)
-		result.HTTPStatus = status
-		result.EgressBound = true
-		return result, nil
-	}
-	if ctx.Err() != nil {
-		result.Reason = "probe_deadline_exceeded"
-		return result, nil
-	}
-	result = classifyServiceResponse(profile, status, body, location)
-	result.Node = nodeName
 	result.EgressBound = true
 	return result, nil
 }
@@ -568,8 +591,15 @@ type proxyConnectError int
 
 func (proxyConnectError) Error() string { return "probe proxy rejected CONNECT" }
 
+func (e proxyConnectError) EgressFailure() bool {
+	return e == http.StatusBadGateway || e == http.StatusServiceUnavailable || e == http.StatusGatewayTimeout
+}
+
 func classifyProbeRequestError(status int, err error) (state, reason string) {
-	if _, ok := err.(proxyConnectError); ok {
+	if rejected, ok := err.(proxyConnectError); ok {
+		if rejected.EgressFailure() {
+			return "transport_failed", "proxy_gateway_error"
+		}
 		switch status {
 		case http.StatusUnauthorized, http.StatusProxyAuthRequired:
 			return "unknown", "proxy_authentication_required"
@@ -577,8 +607,6 @@ func classifyProbeRequestError(status int, err error) (state, reason string) {
 			return "unknown", "proxy_rate_limited"
 		case http.StatusForbidden:
 			return "unknown", "proxy_policy_denied"
-		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			return "transport_failed", "proxy_gateway_error"
 		default:
 			return "unknown", "proxy_connect_rejected"
 		}
@@ -589,10 +617,10 @@ func classifyProbeRequestError(status int, err error) (state, reason string) {
 	return "unknown", "transport_or_body_incomplete"
 }
 
-func requestProbeFrontend(ctx context.Context, proxyAddress, target string) (int, []byte, string, error) {
+func isolatedTransport(proxyAddress string) (*http.Transport, error) {
 	proxy, err := url.Parse(proxyAddress)
 	if err != nil {
-		return 0, nil, "", errors.New("invalid probe proxy")
+		return nil, errors.New("invalid probe proxy")
 	}
 	transport := &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
 	transport.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, response *http.Response) error {
@@ -600,6 +628,14 @@ func requestProbeFrontend(ctx context.Context, proxyAddress, target string) (int
 			return proxyConnectError(response.StatusCode)
 		}
 		return nil
+	}
+	return transport, nil
+}
+
+func requestProbeFrontend(ctx context.Context, proxyAddress, target string) (int, []byte, string, error) {
+	transport, err := isolatedTransport(proxyAddress)
+	if err != nil {
+		return 0, nil, "", err
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

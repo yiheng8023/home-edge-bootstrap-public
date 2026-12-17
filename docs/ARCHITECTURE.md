@@ -65,6 +65,14 @@ ownership/concurrency guards, persistence, execution, rollback and receipts. A m
 selection, manual-hold or recovery capability yields observe/hold behavior rather than invented
 control support or a demand to replace the user's product.
 
+[Main route quality](SERVICE_ROUTING.md#main-route-quality) uses `RouteCheck.Evaluate` in the same package.
+It asks for observations by opaque exit ID and applies confirmation windows, cooldown, deduplication
+and ranking. `internal/routeprobe` verifies HTTPS responses and transfers over the supplied
+transport. `route_quality.go` resolves this adapter's selector paths, checks source identity
+and manages temporary state. `scripts/self-heal.sh` retains controller writes, locking, the circuit
+breaker and conditional restore. Another gateway can supply its own observation and control
+adapters. Independent client proxies stay outside main route selection.
+
 ```mermaid
 flowchart LR
   HTTP["HTTP/S proxy observation adapter"] --> Facts["Observations + declared capabilities"]

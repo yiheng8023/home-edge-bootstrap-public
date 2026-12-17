@@ -18,7 +18,8 @@ shell=os.environ['F_FIXTURE_SH'];cygpath=os.environ['F_FIXTURE_CYGPATH']
 def posix(path):
  return subprocess.check_output([cygpath,'-u',str(path)],text=True).strip() if os.name=='nt' else str(path)
 legacy=b'#!/bin/sh\n[ "$1" = --help ] && { echo "yamlbridge service-health REQUEST NEW_REPORT"; exit 0; }; exit 2\n'
-binary=legacy.replace(b'exit 0;', b'echo "yamlbridge service-watch REQUEST NEW_REPORT"; exit 0;')
+watch_only=legacy.replace(b'exit 0;', b'echo "yamlbridge service-watch REQUEST NEW_REPORT"; exit 0;')
+binary=watch_only.replace(b'exit 0;', b'echo "yamlbridge route-quality plan|before|verify|after DIRECTORY"; exit 0;')
 def put(path,text,mode=0o700):
  path.parent.mkdir(parents=True,exist_ok=True)
  with path.open('w',encoding='utf-8',newline='\n') as stream:stream.write(text)
@@ -113,6 +114,10 @@ printf '%s:%s:%s:%s\\n' "$1" "${SERVICE_HEALTH_PROFILES:-}" "${SERVICE_HEALTH_GO
  run({'TOOLS_ONLY':'1','APPLY':'1','SERVICE_HEALTH_PREBUILT':str(old_tool),
       'SERVICE_HEALTH_PREBUILT_SHA256':hashlib.sha256(legacy).hexdigest()},False)
  assert gzip.decompress((runtime/'yamlbridge.gz').read_bytes())==binary,'older helper replaced watch capability'
+ old_tool.write_bytes(watch_only)
+ run({'TOOLS_ONLY':'1','APPLY':'1','SERVICE_HEALTH_PREBUILT':str(old_tool),
+      'SERVICE_HEALTH_PREBUILT_SHA256':hashlib.sha256(watch_only).hexdigest()},False)
+ assert gzip.decompress((runtime/'yamlbridge.gz').read_bytes())==binary,'older helper replaced quality capability'
  run({'TOOLS_ONLY':'1','F_SETUP_FAIL':'1'})
  run({'TOOLS_ONLY':'1','APPLY':'1','F_SETUP_FAIL':'1'})
  assert (root/'setup').read_bytes()==unchanged_setup,'tools-only update touched service routing'

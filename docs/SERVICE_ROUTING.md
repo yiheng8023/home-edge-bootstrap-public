@@ -57,7 +57,7 @@ Refresh the router parser. To retain independent groups, explicitly reconfigure 
 
 **Manual acceptance.** Choose **A → C** and identify your path as gateway, independent proxy or unknown. Send a harmless message yourself from each signed-in client. Enter Y for a full reply, N for failure or press Enter to skip. The path is self-reported. Results stay in the terminal. No account access, storage, uploads or routing changes occur. Any failure sets status 1. Cancelling or skipping all preserves the previous status. Compare failures with 4 and 8 and verify the frontend, login and messaging hosts separately.
 
-**Upgrade.** Existing Merlin installations should refresh project scripts, scheduler wrapper and matching tools together. A tools-only update leaves the wrapper unchanged. Installation stops if an old helper lacks `service-watch`. Preserve subscriptions, manual choices and one current rollback copy.
+**Upgrade.** Existing Merlin installations should refresh project scripts, scheduler wrapper and matching tools together. A tools-only update leaves the wrapper unchanged. The service and subscription installers require both `service-watch` and `route-quality` before replacing the shared helper. Preserve subscriptions, manual choices and one current rollback copy.
 
 **Enable checks.** Use the matching `yamlbridge` and `service-health.sh` from a trusted build. Review `config/service-watch.example.json` from the repository root. Set `proxy_url` to your local or private HTTP/S proxy. The example port is illustrative. On any host with the matching binary, run once with a new output file.
 
@@ -218,10 +218,106 @@ acceptance. An observation-capable interface without a safe control adapter rema
 
 The default anonymous Gemini probe (`/app?hl=en`) does **not** establish detection of a signed-in account's region rejection. A failing signed-in route and a working route can both return HTTP 200 sign-in pages anonymously, leaving both unknown; switching to the root page is not a verified solution. The explicit visible Chinese rejection `Gemini 目前不支持你所在的地区。敬请期待！` is recognized if returned, but a fixture does not prove the anonymous endpoint will expose it. Hidden JavaScript capability flags or a location-only RPC do not count as frontend or account success. Covering an authentication-dependent failure requires a separately configured and authorized authenticated canary with its own credential, scope and maintenance controls; that canary is not implemented here, and these helpers do not capture browser cookies.
 
+## Main route quality
+
+A low round-trip time can hide dropped connections or a slow download. When quality checks are
+active, `scripts/self-heal.sh` manages **one main selector**. It uses the existing schedule and
+starts a temporary private listener only for a sample. Testing a candidate never changes the
+household selection. Independent client proxies, app-specific selectors, provider URL tests and
+the service-health registrations above retain their own controls.
+
+### Choose the evidence
+
+Set `HEAL_QUALITY_MODE` in the site's `policy.local`. The reference adapter supports these modes.
+
+| Mode | Behavior |
+| --- | --- |
+| `auto` (default) | Use isolated measurements with a capable helper. An unconfigured installation with no helper or a recognized older one logs `scope=reachability_only` and retains legacy recovery. |
+| `required` | Hold the current selection if the helper, route binding, local runtime, bypass check or measurement is unavailable. Use this when latency-only recovery is unacceptable. |
+| `off` | Explicitly restore legacy reachability and delay ranking. A quality profile and its pins do not apply in this mode. |
+
+A configured profile or a live quality history also prevents silent fallback in `auto`. A broken
+installation, invalid profile, ambiguous route or unverified measurement never licenses a quality
+switch. Deploy the matching scripts **and** update the native helper with the existing tools-only
+procedure. A source checkout alone does not update a device. The current reference path needs a
+local rule-mode controller, an identified Linux core and verified outbound isolation. Proxy
+providers require readable absolute cache files or inline payloads without overrides. No provider
+is refreshed for a measurement.
+
+By default the adapter checks `https://cp.cloudflare.com/generate_204` and verifies 128 KiB at
+`https://speed.cloudflare.com/__down?bytes=131072` against a known SHA-256. This measures that
+path only. It cannot prove a signed-in conversation, a particular app update or sustained video
+quality. Choose representative public endpoints you trust for the traffic the selector serves.
+Each endpoint can see the exit address. The check sends no user cookies, login tokens or prompts.
+
+On Merlin, save a private JSON file at `/jffs/home-edge-bootstrap-state/route-quality.json`
+or set `HEAL_QUALITY_CONFIG` to an absolute path. Replace both example URLs before enabling it.
+The file replaces the target list. Omitted numeric limits inherit the values shown here.
+
+```json
+{
+  "schema_version": 1,
+  "interval_sec": 3600,
+  "cooldown_sec": 1800,
+  "min_kib_s": 32,
+  "max_candidates": 3,
+  "timeout_sec": 12,
+  "pinned_routes": ["My fixed route"],
+  "checks": [
+    {"url": "https://status.example.com/ready", "status": 200, "contains": "service ready"}
+  ],
+  "download": {"url": "https://cdn.example.com/sample.bin", "bytes": 131072, "range": true}
+}
+```
+
+Use 1–3 anonymous HTTPS checks. Require 204 without a marker or 200 with an exact substring in
+a response of at most 16 KiB. The download must be 64–512 KiB. Range mode requires a matching
+206 and Content-Range, with `application/octet-stream` or a pinned lowercase `sha256`. A full
+200 download requires `sha256`. Use DNS hostnames without credentials, explicit ports, fragments
+or queries except an optional matching `?bytes=N` on the download. Redirects, login prompts,
+rate limits, certificate errors and changed content are inconclusive. They cannot qualify a
+candidate or trigger a switch on their own.
+
+### What happens on each run
+
+1. The normal quick check can bring the next isolated sample forward. A healthy, stable route
+   normally uses one 128 KiB download per hour, about 90 MiB per 30 days before headers, checks
+   and retries. The 32 KiB/s floor uses the whole download request, including setup and stalls.
+   It measures the small transfer only.
+2. A transport failure, incomplete transfer, low rate or region mismatch needs two observations of
+   the same exit at least 60 seconds apart and within the sampling interval. Success or uncertain
+   evidence breaks the streak. At most three distinct eligible alternatives are sampled per round.
+   Failed exits cool down for 30 minutes across aliases. If none qualifies, the next round waits
+   up to 15 minutes and rotates through the remaining options.
+3. All required checks and the rate floor must pass. For a slow route with a measured positive
+   rate, the replacement also needs a 25% gain. Among passing candidates, explicit preference
+   comes first, then throughput, then response time. A healthy route is left alone.
+4. The controller wrapper checks the current choice, both paths, inventory and process before
+   writing. It repeats the isolated check after selection. A failed check requests a guarded
+   restore only while the same plan still matches. A changed selection stops the transaction.
+   A controller without atomic compare-and-set still has a short race window.
+
+`pinned_routes` accepts exact names of groups or individual exits. The quality path holds a
+current pin, excludes pinned alternatives and protects `Manual`, `手动` and `Edge-*` paths.
+A click on an ordinary managed member does not create a permanent pin. Background URL tests
+can still change a group's effective exit. Routine rotation keeps the group's sampling clock
+and clears the failure streak. A return to a recently failed exit brings verification forward.
+Quality mode leaves nested and optional route-role selectors untouched. The separate ad-block
+guard still follows `HEAL_ROLE_GROUPS_ENABLED`. The legacy mode retains explicit nested and
+role-route options.
+
+Valid limits are 600–86400 seconds between healthy samples, 300–86400 seconds of cooldown,
+1–1048576 KiB/s, 1–3 candidates and 3–20 seconds per isolated exit. The timeout covers all
+checks and the download. Select a timeout long enough for the chosen payload and floor.
+Live counters and hashed cooldown keys stay in `HEAL_STATE_DIR` under `/tmp` and reset on
+restart or source change. A direct `HEAL_DRY_RUN=1` samples the current exit without updating
+them. Scheduled previews skip downloads. `HEAL_VERIFY_ONLY=1` stays a quick reachability check.
+Review `route_quality=` in the self-heal log before enabling writes.
+
 ## Automatic management and manual choices
 
 Subscription refresh and route self-heal have separate authority. Refresh validates node changes, preserves the selected nodes, and cancels when those choices change during preparation; it does not decide which node is best for an application. A latency result or an `[AI]` label is not an application-availability guarantee.
 
-Self-heal keeps a healthy current route. When enabled for writes, it may fail over the explicitly managed main selector after a failed probe or an unmet explicit region constraint. Set `HEAL_GROUP` to the **exact writable selector name** to define that boundary; a missing or non-writable named group stops the run. Automatic main-group discovery excludes names containing Chinese `手动` or the English word `Manual`; explicitly naming such a group deliberately authorizes its automation. Nested switching remains off by default, and role policies have their own enable/matching controls. Those opt-ins can still authorize changes outside the automatically discovered main group. Before every switch or compensating rollback, the helper checks the current selection and membership again; a changed plan is cancelled. The controller has no established compare-and-set API, so this check does not eliminate the short read-to-write or same-value ABA race.
+Use `HEAL_GROUP` for the **exact writable selector name**. A missing or non-writable group stops the run. Auto-discovery excludes `手动` and the word `Manual`. Legacy reachability mode allows explicitly named manual groups. Quality mode still protects manual groups and pinned routes. The controller cannot detect same-value ABA.
 
 For the current Merlin reference adapter, site overrides live in `/jffs/home-edge-bootstrap-state/policy.local`. Keep nested switching disabled and role mutation disabled if the other groups are to remain under manual control. Local source, the registered desktop entry, deployed kit files, active helpers and loaded runtime rules are separate states: update only the differing layer and verify it. A new README or Git commit alone does not require router reinstallation; project-only refresh preserves runtime/core assets but may change managed integration/configuration. Preview that refresh and keep recovery material before applying it.

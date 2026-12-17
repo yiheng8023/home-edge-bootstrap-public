@@ -92,6 +92,7 @@ func run(args []string) error {
 		fmt.Println("yamlbridge decode|encode INPUT NEW_OUTPUT")
 		fmt.Println("yamlbridge service-probe REQUEST NEW_REPORT")
 		fmt.Println("yamlbridge service-watch REQUEST NEW_REPORT")
+		fmt.Println("yamlbridge route-quality plan|before|verify|after DIRECTORY")
 		fmt.Println("yamlbridge service-health REQUEST NEW_REPORT")
 		fmt.Println("yamlbridge service-health-validate REQUEST NEW_VALIDATED_REQUEST")
 		fmt.Println("yamlbridge core-test REQUEST NEW_REPORT")
@@ -102,6 +103,8 @@ func run(args []string) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "route-quality":
+			return runRouteQuality(args[1:])
 		case "service-watch":
 			return runServiceWatch(args[1:])
 		case "service-health":

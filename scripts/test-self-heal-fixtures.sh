@@ -834,6 +834,25 @@ EOF
   exit 0
 fi
 
+cat >"$fake_bin/previous-bridge" <<'EOF'
+#!/bin/sh
+[ "$1" = --help ] || exit 1
+echo 'yamlbridge decode|encode INPUT NEW_OUTPUT'
+echo 'yamlbridge service-watch REQUEST NEW_REPORT'
+EOF
+chmod 700 "$fake_bin/previous-bridge"
+run_case current_us env HEAL_DRY_RUN=1 HEAL_ROLE_GROUPS_ENABLED=0 HOME_EDGE_YAMLBRIDGE_BIN="$fake_bin/previous-bridge"
+assert_log "$last_log" "route_quality=older_helper scope=reachability_only"
+for setting in HEAL_QUALITY_MODE=required HEAL_QUALITY_CONFIG="$tmp_root/missing-profile.json"; do
+  if PATH="$fake_bin:$PATH" SELF_HEAL_FIXTURE=main_select SELF_HEAL_PUT_LOG="$tmp_root/protected.put.log" \
+    CLASH_API="http://127.0.0.1:18080" HEAL_LOG="$tmp_root/protected.log" HEAL_API_CACHE="$tmp_root/protected.api" \
+    HEAL_STATE_DIR="$router_tmp_root/protected-state" HEAL_LOCK_DIR="$router_tmp_root/protected.lock" \
+    HOME_EDGE_YAMLBRIDGE_BIN="$fake_bin/previous-bridge" HEAL_DRY_RUN=0 HEAL_ROUTE_REGION_REGEX='USA' \
+    env "$setting" sh "$repo/scripts/self-heal.sh"; then
+    fail "an explicitly configured quality check silently fell back to latency"
+  fi
+  [ ! -s "$tmp_root/protected.put.log" ] || fail "quality capability loss allowed a write"
+done
 run_case main_select env HEAL_DRY_RUN=1 HEAL_ROLE_GROUPS_ENABLED=0
 assert_log "$last_log" "INFO auto-discovered one selectable main proxy group"
 assert_log "$last_log" "OK current route reaches probe target; no change"

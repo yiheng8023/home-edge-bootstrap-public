@@ -7,13 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"net"
 	"os"
 	"os/signal"
 	"regexp"
-	"strings"
 	"syscall"
 	"time"
+
+	"home-edge-bootstrap/yamlbridge/internal/routeprobe"
 )
 
 type watchRequest struct {
@@ -53,20 +53,11 @@ type watchReport struct {
 }
 
 var watchID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
-var watchDNS = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
 // Operator-supplied DNS names only, no arbitrary methods, ports, paths, URL
 // credentials, or redirects. The chosen proxy owns DNS resolution.
 func validWatchHost(h string) bool {
-	if len(h) > 253 || !watchDNS.MatchString(h) || net.ParseIP(h) != nil {
-		return false
-	}
-	for _, suffix := range []string{".localhost", ".local", ".lan", ".internal", ".home.arpa", ".invalid", ".onion"} {
-		if strings.HasSuffix(h, suffix) {
-			return false
-		}
-	}
-	return true
+	return routeprobe.ValidHost(h)
 }
 
 func (r watchRequest) valid() bool {

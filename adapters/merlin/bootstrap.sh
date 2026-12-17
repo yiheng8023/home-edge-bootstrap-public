@@ -585,7 +585,7 @@ HOME_EDGE_STATE_ROOT="$state_dir" sh "$scheduled_ready_dst" --scheduled-ready ||
   exit "\$readiness_rc"
 }
 self_heal="$self_heal_dst"
-HEAL_DRY_RUN="\${HEAL_CRON_DRY_RUN:-1}" sh "\$self_heal"
+HEAL_SCHEDULED=1 HEAL_DRY_RUN="\${HEAL_CRON_DRY_RUN:-1}" sh "\$self_heal"
 self_heal_status=\$?
 service_status=0
 if [ -x "$service_health_dst" ]; then

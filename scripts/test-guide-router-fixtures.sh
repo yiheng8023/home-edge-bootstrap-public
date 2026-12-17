@@ -4,6 +4,12 @@ set -eu
 
 repo=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 
+# Keep simulated states out of the operator's audit log and parallel runs.
+LOG_PATH=$(mktemp "${TMPDIR:-/tmp}/home-edge-guide-fixture.XXXXXX")
+export LOG_PATH
+trap 'rm -f "$LOG_PATH"' EXIT
+trap 'exit 1' HUP INT TERM
+
 fail() {
   echo "guide_router_fixture_tests=failed"
   echo "$*" >&2

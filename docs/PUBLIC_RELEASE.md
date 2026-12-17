@@ -18,12 +18,12 @@ automatically selected node is not evidence of stable egress identity.
 
 ## Exact Release Surface
 
-A versioned release contains exactly nine contracted files. For `v0.1.18`, they are:
+A versioned release contains exactly nine contracted files. For `v0.1.19`, they are:
 
-- `home-edge-bootstrap-v0.1.18-source.zip`
-- `home-edge-bootstrap-v0.1.18-source.tar.gz`
-- `home-edge-bootstrap-v0.1.18-offline.zip`
-- `home-edge-bootstrap-v0.1.18-offline.tar.gz`
+- `home-edge-bootstrap-v0.1.19-source.zip`
+- `home-edge-bootstrap-v0.1.19-source.tar.gz`
+- `home-edge-bootstrap-v0.1.19-offline.zip`
+- `home-edge-bootstrap-v0.1.19-offline.tar.gz`
 - `mihomo-v1.19.35-source-complete.tar.gz`
 - `shellcrash-1.9.4-source-complete.tar.gz`
 - `SBOM.spdx.json`
@@ -109,6 +109,10 @@ The renderer's `--source-ref` selects the reviewed commit/tag containing the Rel
 `--version` selects the release tag against which repository links are validated. They are normally
 the same new tag. A correction to an existing body must explicitly name a later reviewed
 `--source-ref`; it must not imply that old assets contain later fixes.
+
+## v0.1.19 limited distribution contract
+
+Retain the v0.1.18 runtime components, source locks and distribution limits. Exercise main route decisions with repeatable service responses and bounded transfers, including low-latency slow routes, inconclusive evidence, isolated candidates, cooldown, pins, post-switch checks and rollback. Verify the scheduler entry, helper version, active egress and manual choices separately on each device. Anonymous samples cannot establish signed-in behavior or sustained streaming quality.
 
 ## v0.1.18 limited distribution contract
 

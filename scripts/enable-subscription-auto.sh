@@ -48,6 +48,9 @@ jq -e 'type=="object" and all(.[];type=="string")' "$stage/filters.json" >/dev/n
 gzip -dc "$stage/parser.gz" >"$stage/parser"
 [ "$(openssl dgst -sha256 "$stage/parser" | awk '{print $NF}')" = "$digest" ]
 chmod 700 "$stage/parser"
+"$stage/parser" --help >"$stage/help"
+grep -Fxq 'yamlbridge service-watch REQUEST NEW_REPORT' "$stage/help"
+grep -Fxq 'yamlbridge route-quality plan|before|verify|after DIRECTORY' "$stage/help"
 printf 'probe: true\n' >"$stage/probe.yaml"
 "$stage/parser" decode "$stage/probe.yaml" "$stage/probe.json"
 jq -e '.probe==true' "$stage/probe.json" >/dev/null

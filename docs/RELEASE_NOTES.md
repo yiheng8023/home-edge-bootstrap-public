@@ -2,6 +2,38 @@
 
 [简体中文](zh-CN/RELEASE_NOTES.md) · [Home](../README.md)
 
+## v0.1.19 (2026-12-17)
+
+- **Check the service and the download.** A fast response alone cannot qualify a replacement in quality mode. Healthy routes stay in place. By default a healthy main group downloads a verified 128 KiB sample once per hour, about 90 MiB per 30 days plus overhead and incident checks. The default resource tests one path. Choose public targets that reflect the services you use.
+- **Test candidates before switching.** Confirm two failures on the same exit, then test up to three alternatives in isolation. A slow route requires a meaningful improvement. Failed exits cool down for 30 minutes by default, including other groups pointing to the same exit.
+- **Respect manual control.** Pin routes by name. After a switch, repeat the checks and restore the previous selection on failure only while the planned selection is still in place. Independent client proxies and dedicated service groups retain their own controls.
+- **Upgrade existing installations.** Refresh the project scripts, scheduler entry and yamlbridge together. See [Main route quality](SERVICE_ROUTING.md#main-route-quality) for `auto`, `required` and `off`. Use `required` to hold the current selection when isolated measurements are unavailable. The runtime payloads remain Mihomo v1.19.35 and ShellCrash 1.9.4.
+- Parallel guide tests use separate temporary logs and leave the operator’s audit log alone.
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.19-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.19-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.19-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.19-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.35-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/mihomo-v1.19.35-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.19-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.19-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.19-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.19-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.35-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
+
 ## v0.1.18 (2026-12-17)
 
 - **Check Antigravity independently.** Compare stored and active routes for seven hosts. A routing proposal requires an explicit region preference and warns about shared hosts before confirmation. A healthy, aligned single-region group stays in place when an idle member is down.

@@ -3,11 +3,11 @@
 #
 # Goal: keep the main selector on a reachable route while minimizing unnecessary switching.
 # Region, provider, protocol, node naming, and service-specific policy are optional site-local
-# constraints, not project defaults. The implementation only uses the local clash/mihomo API and
-# works with inline proxies, proxy-providers, concrete routes, or nested selector groups.
+# constraints, not project defaults. The controller is the only writer. Optional
+# named-egress measurements run in a short-lived, separate process.
 #
 # Runs on the ROUTER (BusyBox ash). Deps: curl, jq, sort, openssl.
-# Safe to test: with HEAL_DRY_RUN=1 (default) it only LOGS what it would switch to.
+# A direct HEAL_DRY_RUN=1 (default) can sample the current exit without switching.
 #
 # Env knobs (all optional):
 #   CLASH_API   clash/mihomo API endpoint; when blank, auto-discovered
@@ -20,10 +20,12 @@
 #   HEAL_PROBE_URL  reachability probe      default: https://cp.cloudflare.com/generate_204
 #   HEAL_ROUTE_REGION_REGEX  optional region/site route constraint; empty means any region
 #   HEAL_CANDIDATE_ROUTE_REGEX / HEAL_CANDIDATE_EXCLUDE_REGEX  eligible route names
-#   HEAL_PREFERRED_ROUTE_REGEX  optional stable route preference before raw latency
-#   HEAL_DELAY_PROBES  repeated latency probes per candidate, default 2
+#   HEAL_PREFERRED_ROUTE_REGEX  preference among eligible routes only
+#   HEAL_DELAY_PROBES  repeated quick probes, default 2
 #   HEAL_DELAY_TIMEOUT_MS  timeout per latency probe, default 3000
-#   HEAL_MUTATE_NESTED_GROUPS  1=may switch one nested selector group, default 0
+#   HEAL_QUALITY_MODE  auto (capability gated), required, or off
+#   HEAL_QUALITY_CONFIG  optional private, absolute HTTPS sampling profile
+#   HEAL_MUTATE_NESTED_GROUPS  legacy mode only, 1=allow one nested switch
 #   HEAL_DRY_RUN   1=log only (default), 0=actually switch
 #   HEAL_LOG    default /tmp/self-heal.log
 #   HEAL_VERIFY_ONLY   1=probe current route only and never switch
@@ -81,6 +83,11 @@ LOG_MAX_BYTES="${HEAL_LOG_MAX_BYTES:-262144}"
 ALLOW_REMOTE_API="${HEAL_ALLOW_REMOTE_API:-0}"
 lock_held=0
 auth_config=""
+quality_mode=${HEAL_QUALITY_MODE:-auto}
+quality_config=${HEAL_QUALITY_CONFIG:-}
+quality_active=0
+quality_stage=
+quality_pid=
 
 case "$DELAY_PROBES" in
   ""|*[!0-9]*|0) DELAY_PROBES=2 ;;
@@ -176,10 +183,19 @@ validate_bool HEAL_MUTATE_NESTED_GROUPS "$MUTATE_NESTED_GROUPS"
 validate_bool HEAL_ROLE_GROUPS_ENABLED "$ROLE_GROUPS_ENABLED"
 validate_bool HOME_EDGE_WRITE_LOCK_HELD "$WRITE_LOCK_ALREADY_HELD"
 validate_bool HEAL_ALLOW_REMOTE_API "$ALLOW_REMOTE_API"
+case "$quality_mode" in auto|required|off) ;; *) log "ERROR invalid HEAL_QUALITY_MODE"; exit 2 ;; esac
 
 case "$MAX_SWITCHES_PER_HOUR" in ""|*[!0-9]*) MAX_SWITCHES_PER_HOUR=6 ;; esac
 
 cleanup_runtime() {
+  if [ -n "$quality_pid" ]; then
+    kill -TERM "$quality_pid" 2>/dev/null || true
+    wait "$quality_pid" 2>/dev/null || true
+    quality_pid=
+  fi
+  case "$quality_stage" in
+    /tmp/home-edge-quality.*) rm -rf "$quality_stage"; quality_stage= ;;
+  esac
   case "$auth_config" in ""|-) ;; *) rm -f "$auth_config" 2>/dev/null || true ;; esac
   if [ "$lock_held" = "1" ]; then
     rm -f "$LOCK_DIR/started_at" "$LOCK_DIR/pid" "$LOCK_DIR/operation" 2>/dev/null || true
@@ -769,11 +785,102 @@ enforce_role_groups() {
     [ "$role_group" = "$GROUP" ] && continue
     if matches "$ROLE_AD_GROUP_RE" "$role_group"; then
       enforce_role_group ad "$role_group" || { rm -f "$role_groups_tmp"; return 1; }
-    elif [ -n "$ROLE_ROUTE_GROUP_RE" ] && [ -n "$ROLE_ROUTE_TARGET_RE" ] && matches "$ROLE_ROUTE_GROUP_RE" "$role_group"; then
+    elif [ "$quality_active" = 0 ] && [ -n "$ROLE_ROUTE_GROUP_RE" ] && [ -n "$ROLE_ROUTE_TARGET_RE" ] && matches "$ROLE_ROUTE_GROUP_RE" "$role_group"; then
       enforce_role_group route "$role_group" || { rm -f "$role_groups_tmp"; return 1; }
     fi
   done <"$role_groups_tmp"
   rm -f "$role_groups_tmp"
+}
+
+# Keep the controller credential in this wrapper. The bridge can only return
+# an index into the captured main selector; it never has a production write API.
+quality_prepare() {
+  [ "$quality_mode" != off ] || return 0
+  q_here=$(CDPATH= cd "$(dirname "$0")" && pwd) || return 1
+  q_root=${HOME_EDGE_STATE_ROOT:-/jffs/home-edge-bootstrap-state}
+  q_bridge=${HOME_EDGE_YAMLBRIDGE_BIN:-}
+  q_preflight=${HOME_EDGE_SERVICE_HEALTH_PREFLIGHT:-$q_here/home-edge-service-health-preflight.sh}
+  q_runtime=${SERVICE_HEALTH_RUNTIME_CONFIG:-/tmp/ShellCrash/config.yaml}
+  q_pid_file=${SERVICE_HEALTH_PID_FILE:-/tmp/ShellCrash/shellcrash.pid}
+  if [ -z "$quality_config" ] && { [ -e "$q_root/route-quality.json" ] || [ -L "$q_root/route-quality.json" ]; }; then
+    quality_config=$q_root/route-quality.json
+  fi
+  q_compat=0
+  if [ "$quality_mode" = auto ] && [ -z "$quality_config" ] &&
+     [ ! -e "$STATE_DIR/route-quality.json" ] && [ ! -L "$STATE_DIR/route-quality.json" ]; then
+    q_compat=1
+  fi
+  if [ "$q_compat" = 1 ] && [ -z "$q_bridge" ] &&
+     [ ! -e "$q_root/runtime/yamlbridge.sha256" ] && [ ! -L "$q_root/runtime/yamlbridge.sha256" ] &&
+     [ ! -e "$q_root/runtime/yamlbridge.gz" ] && [ ! -L "$q_root/runtime/yamlbridge.gz" ]; then
+    log "INFO route_quality=not_installed scope=reachability_only"
+    return 0
+  fi
+  if [ -z "$q_bridge" ]; then
+    q_tools=$q_here/home-edge-subscription-tools.sh
+    [ -f "$q_tools" ] && [ ! -L "$q_tools" ] || return 1
+    HOME_EDGE_STATE_ROOT="$q_root"
+    export HOME_EDGE_STATE_ROOT
+    q_bridge=$(sh "$q_tools") || return 1
+  fi
+  [ -x "$q_bridge" ] && [ ! -L "$q_bridge" ] || return 1
+  q_help=$("$q_bridge" --help) || return 1
+  if ! printf '%s\n' "$q_help" | grep -Fxq 'yamlbridge route-quality plan|before|verify|after DIRECTORY'; then
+    [ "$q_compat" = 1 ] && printf '%s\n' "$q_help" | grep -Fxq 'yamlbridge decode|encode INPUT NEW_OUTPUT' || return 1
+    log "INFO route_quality=older_helper scope=reachability_only"
+    return 0
+  fi
+  quality_active=1
+  [ -f "$q_preflight" ] && [ ! -L "$q_preflight" ] &&
+    [ -f "$q_runtime" ] && [ ! -L "$q_runtime" ] && [ -f "$q_pid_file" ] && [ ! -L "$q_pid_file" ] || return 1
+  q_core_pid=$(cat "$q_pid_file") || return 1
+  case "$q_core_pid" in ''|0|*[!0-9]*) return 1 ;; esac
+  q_core=/proc/$q_core_pid/exe
+  [ -x "$q_core" ] || return 1
+  quality_stage=$(home_edge_secure_temp -d /tmp/home-edge-quality.XXXXXX) || return 1
+  . "$q_preflight"
+  "$JQ_BIN" -n --arg profile "$quality_config" --arg runtime "$q_runtime" --arg core "$q_core" \
+    --arg api "$API" --arg state "$STATE_DIR" --arg group "$GROUP" --arg current "$cur" \
+    --arg include "$CANDIDATE_RE" --arg exclude "$CANDIDATE_EXCLUDE_RE" --arg region "$REGION_RE" \
+    --arg prefer "$PREFERRED_RE" --arg dry "$DRY_RUN" --arg quick "$current_delay" \
+    '{schema_version:1,profile:$profile,runtime_config:$runtime,core_path:$core,api:$api,state_dir:$state,
+      group:$group,current:$current,include:$include,exclude:$exclude,region:$region,prefer:$prefer,
+      dry_run:($dry=="1"),quick_ok:($quick!="")}' >"$quality_stage/request.json"
+}
+
+quality_step() {
+  [ "$(cat "$q_pid_file" 2>/dev/null)" = "$q_core_pid" ] && [ -x "$q_core" ] || return 1
+  capi "$API/configs" | "$JQ_BIN" -e '.mode == "rule"' >/dev/null || return 1
+  capi "$API/proxies" >"$quality_stage/graph.json" || return 1
+  case "$1" in
+    plan|verify)
+      unset HOME_EDGE_SERVICE_PROBE_BYPASS_MARK HOME_EDGE_SERVICE_PROBE_IPV6_BYPASS
+      home_edge_service_probe_preflight "$q_runtime" "$q_bridge" "$quality_stage" || return 1
+      rm -f "$quality_stage/preflight.json" || return 1 ;;
+  esac
+  "$q_bridge" route-quality "$1" "$quality_stage" &
+  quality_pid=$!
+  q_rc=0
+  wait "$quality_pid" || q_rc=$?
+  quality_pid=
+  return "$q_rc"
+}
+
+quality_plan() {
+  quality_step plan || return 1
+  q_plan=$quality_stage/plan.json
+  q_summary=$("$JQ_BIN" -er 'select((.reason|test("^[a-z_]+$")) and
+    ([.current_kib_s,.target_kib_s,.tested]|all(type=="number"))) |
+    "route_quality=\(.reason) tested=\(.tested)" +
+    (if .current_kib_s>0 then " current_KiB_s=\(.current_kib_s)" else "" end) +
+    (if .target_kib_s>0 then " candidate_KiB_s=\(.target_kib_s)" else "" end)' "$q_plan") || return 1
+  log "INFO $q_summary"
+  q_action=$("$JQ_BIN" -er '.action' "$q_plan") || return 1
+  [ "$q_action" = select_candidate ] || return 0
+  best=$("$JQ_BIN" -er --arg group "$GROUP" --slurpfile plan "$q_plan" '
+    $plan[0].index as $i | select(($i|type)=="number" and $i>=0) | .proxies[$group].all[$i] |
+    select(type=="string" and length>0)' "$quality_stage/graph.json") || return 1
+  [ "$best" != "$cur" ] && candidate_allowed "$best" || return 1
 }
 
 resolved=$(resolve_group || true)
@@ -817,46 +924,63 @@ if [ "$VERIFY_ONLY" = "1" ]; then
   exit 1
 fi
 
-# 1) Preserve a reachable current route when it satisfies the optional region constraint.
-if [ -n "$cur" ] && [ -n "$(delay "$cur")" ] && route_matches_region "$cur"; then
-  log "OK current route reaches probe target; no change"
-  enforce_role_groups || exit 1
+current_delay=
+[ -z "$cur" ] || current_delay=$(delay "$cur")
+if [ "$DRY_RUN" = 1 ] && [ "${HEAL_SCHEDULED:-0}" = 1 ] && [ "$quality_mode" != off ]; then
+  # A preview must not update the live sampling clock. Scheduled previews
+  # would otherwise download the sample every few minutes.
+  if [ -n "$current_delay" ]; then
+    log "DRY-RUN current transport reachable; scheduled download skipped"
+  else
+    log "DRY-RUN current transport unverified; scheduled download skipped"
+  fi
   exit 0
 fi
-
-# 2) Otherwise pick the best reachable eligible route. Nested mutation remains opt-in.
-tmp=$(make_tmp_file home-edge-candidates) || { log "ERROR cannot create temp file"; exit 1; }
-echo "$g" | "$JQ_BIN" -r '.all[]' | while IFS= read -r n; do
-  add_candidate "$n"
-  add_nested_candidates "$n"
-done
-bestline=$(sort -n "$tmp" | head -1)
-rm -f "$tmp"
-
-bestprio=$(printf '%s\n' "$bestline" | cut -f2)
-bestd=$(printf '%s\n' "$bestline" | cut -f3)
-best=$(printf '%s\n' "$bestline" | cut -f4)
-child_group=$(printf '%s\n' "$bestline" | cut -f5)
-child=$(printf '%s\n' "$bestline" | cut -f6)
-child_previous=$(printf '%s\n' "$bestline" | cut -f7)
-
-if [ -z "$best" ]; then
-  log "WARN no eligible route reached probe target; current route left unchanged"
-  enforce_role_groups || exit 1
-  exit 0
+best=
+child=
+if ! quality_prepare; then
+  log "WARN route_quality=unavailable; held selector without latency fallback"
+  exit 1
 fi
+if [ "$quality_active" = 1 ]; then
+  quality_plan || { log "WARN route_quality=unverified; held selector without latency fallback"; exit 1; }
+  [ -n "$best" ] || { enforce_role_groups || exit 1; exit 0; }
+  selection_basis="verified service and transfer"
+else
+  if [ -n "$current_delay" ] && route_matches_region "$cur"; then
+    log "OK current route reaches probe target; no change"
+    enforce_role_groups || exit 1
+    exit 0
+  fi
+  # Compatibility path for sites without named-egress measurements.
+  tmp=$(make_tmp_file home-edge-candidates) || { log "ERROR cannot create temp file"; exit 1; }
+  echo "$g" | "$JQ_BIN" -r '.all[]' | while IFS= read -r n; do
+    [ "$n" = "$cur" ] || add_candidate "$n"
+    add_nested_candidates "$n"
+  done
+  bestline=$(sort -n "$tmp" | head -1)
+  rm -f "$tmp"
 
-if [ "$best" = "$cur" ] && [ -z "$child" ]; then
-  log "OK current route is the best available eligible route (${bestd}ms priority=$bestprio); no switch"
-  enforce_role_groups || exit 1
-  exit 0
+  bestprio=$(printf '%s\n' "$bestline" | cut -f2)
+  bestd=$(printf '%s\n' "$bestline" | cut -f3)
+  best=$(printf '%s\n' "$bestline" | cut -f4)
+  child_group=$(printf '%s\n' "$bestline" | cut -f5)
+  child=$(printf '%s\n' "$bestline" | cut -f6)
+  child_previous=$(printf '%s\n' "$bestline" | cut -f7)
+
+  if [ -z "$best" ]; then
+    log "WARN no eligible route reached probe target; current route left unchanged"
+    enforce_role_groups || exit 1
+    exit 0
+  fi
+  selection_basis="${bestd}ms priority=$bestprio"
 fi
 
 if [ "$DRY_RUN" = "1" ]; then
   if [ -n "$child" ]; then
-    log "DRY-RUN would switch one nested selector and then the main selector (${bestd}ms priority=$bestprio)"
+    log "DRY-RUN would switch one nested selector and then the main selector ($selection_basis)"
   else
-    log "DRY-RUN would switch the main selector (${bestd}ms priority=$bestprio)"
+    log "DRY-RUN would switch the main selector ($selection_basis)"
   fi
 else
   if ! switch_allowed; then
@@ -876,11 +1000,32 @@ else
       exit 1
     fi
   fi
-  if switch_group "$GROUP" "$best" "$cur"; then
+  if [ "$quality_active" = 1 ] && ! quality_step before; then
+    log "SKIP route_quality=stale_plan; preserved selection"
+    exit 0
+  fi
+  main_switch_status=0
+  switch_group "$GROUP" "$best" "$cur" || main_switch_status=$?
+  if [ "$main_switch_status" = 1 ] && [ "$quality_active" = 1 ] && quality_step after; then
+    # A lost response does not imply a lost write. Never issue a second PUT.
+    log "WARN route_quality=ack_missing; confirmed target by fresh read"
+    main_switch_status=0
+  fi
+  if [ "$main_switch_status" = 0 ]; then
     record_switch "$cur" "$best"
-    log "SWITCHED main selector to a reachable eligible route (${bestd}ms priority=$bestprio)"
+    if [ "$quality_active" = 1 ]; then
+      if ! quality_step verify || ! "$JQ_BIN" -e '.passed==true' "$quality_stage/check.json" >/dev/null; then
+        if quality_step after && switch_group "$GROUP" "$cur" "$best"; then
+          log "ROLLBACK route_quality=post_check_failed; restored previous main selection"
+        else
+          log "WARN route_quality=rollback_unverified; refused to override later selection"
+        fi
+        exit 1
+      fi
+      quality_step after || { log "WARN route_quality=selection_changed; preserved later selection"; exit 1; }
+    fi
+    log "SWITCHED main selector to a reachable eligible route ($selection_basis)"
   else
-    main_switch_status=$?
     if [ -n "$child" ] && [ -n "$child_previous" ]; then
       if switch_group "$child_group" "$child_previous" "$child"; then
         log "ROLLBACK restored the prior nested selector route"

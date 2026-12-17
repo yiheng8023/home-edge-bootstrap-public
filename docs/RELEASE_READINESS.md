@@ -21,6 +21,10 @@ data, third-party license materials, archive-content review, host-platform execu
 release-specific SBOM and manifest. Those checks apply to the concrete artifact, not to source-tree
 readiness alone.
 
+## v0.1.19 limited distribution contract
+
+Retain the v0.1.18 runtime components, source locks and distribution limits. Exercise main route decisions with repeatable service responses and bounded transfers, including low-latency slow routes, inconclusive evidence, isolated candidates, cooldown, pins, post-switch checks and rollback. Verify the scheduler entry, helper version, active egress and manual choices separately on each device. Anonymous samples cannot establish signed-in behavior or sustained streaming quality.
+
 ## v0.1.18 limited distribution contract
 
 Check release files, runtime capabilities and device state separately. Verify the core against the source lock, download and expanded digests, licenses and complete source. Check the deployment archive against the adapter list plus license and provenance, allowing only explicitly requested runtime files. Exercise ready, deferred and error results. Verify binding before and after reload, invalidation after external reload and manual selection preservation. OpenWrt coverage remains limited to local board exports. Earlier contracts describe their respective versions.

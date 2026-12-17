@@ -17,4 +17,4 @@ curl --fail --show-error --silent --location --proto '=https' --retry 3 --max-ti
 gzip -dc "$work/core.gz" >"$work/core"
 chmod 700 "$work/core"
 cd "$repo/tools/yamlbridge"
-HOME_EDGE_TEST_MIHOMO="$work/core" GOTOOLCHAIN=local go test -v -count=1 -timeout 60s -run '^TestServiceBindingRealCore$' .
+HOME_EDGE_TEST_MIHOMO="$work/core" GOTOOLCHAIN=local go test -v -count=1 -timeout 60s -run '^Test(ServiceBinding|RouteQuality)RealCore$' .

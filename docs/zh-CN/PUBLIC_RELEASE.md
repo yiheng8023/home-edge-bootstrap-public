@@ -14,12 +14,12 @@
 
 ## 精确发布表面
 
-每个版本化发布恰好包含九个契约文件。`v0.1.18` 对应：
+每个版本化发布恰好包含九个契约文件。`v0.1.19` 对应：
 
-- `home-edge-bootstrap-v0.1.18-source.zip`
-- `home-edge-bootstrap-v0.1.18-source.tar.gz`
-- `home-edge-bootstrap-v0.1.18-offline.zip`
-- `home-edge-bootstrap-v0.1.18-offline.tar.gz`
+- `home-edge-bootstrap-v0.1.19-source.zip`
+- `home-edge-bootstrap-v0.1.19-source.tar.gz`
+- `home-edge-bootstrap-v0.1.19-offline.zip`
+- `home-edge-bootstrap-v0.1.19-offline.tar.gz`
 - `mihomo-v1.19.35-source-complete.tar.gz`
 - `shellcrash-1.9.4-source-complete.tar.gz`
 - `SBOM.spdx.json`
@@ -97,6 +97,10 @@ Release 正文，历史下载矩阵会混入当前发布，相对链接也可能
 生成器的 `--source-ref` 选择包含 Release 正文的已审阅提交/tag，`--version` 选择用于校验
 仓库链接的发布 tag。正常新版本中两者应是同一个新 tag。勘误现有正文时必须显式指定后续
 已审阅 `--source-ref`，且不得暗示旧资源包含后续修复。
+
+## v0.1.19 受限发行契约
+
+沿用 v0.1.18 的运行组件、来源锁和发行边界。用可重复的业务响应与限量下载验证主线路质量判定，覆盖低延迟慢线路、无法确认的结果、隔离候选、冷却、固定项、切换后复核与回退。在设备上另行确认定时入口和辅助程序的版本、当前有效出口和手动选择。匿名抽测不能证明登录后业务或持续视频播放可用。
 
 ## v0.1.18 受限发行契约
 

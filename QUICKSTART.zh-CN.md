@@ -10,7 +10,7 @@ Asuswrt-Merlin、ShellCrash/ShellClash 与 Mihomo 兼容运行时的华硕网关
 设备、网络和离线转移需求变化，不承诺固定完成时间。完整本地验证对首次只读探测是可选的，
 可能需要数分钟，也可能明显更久。
 
-本指南指向 v0.1.18；下载链接需要该发行版已发布，克隆命令需要对应标签已建立。v0.1.8 保留为未发布候选，不能当作已发布版本。
+本指南指向 v0.1.19；下载链接需要该发行版已发布，克隆命令需要对应标签已建立。v0.1.8 保留为未发布候选，不能当作已发布版本。
 
 ## 1. 取得文件并打开向导
 
@@ -18,8 +18,8 @@ Asuswrt-Merlin、ShellCrash/ShellClash 与 Mihomo 兼容运行时的华硕网关
 
 | 你的情况 | 选择的方式 | 完整流程 |
 |---|---|---|
-| 首次使用，或需要准备离线运行时（推荐） | [发行版离线包（offline）](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/tag/v0.1.18) | 选对应系统的一个包与 `SHA256SUMS` → 校验 → 全部解压 → 打开下表入口 → 选择 **1**，按检测结果继续 |
-| 路由器已有运行时，只需项目脚本与文档 | [发行版源码包（source）](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/tag/v0.1.18) | 选 `-source.zip` 或 `-source.tar.gz` 与 `SHA256SUMS` → 校验并解压 → 同样打开入口；该包不含运行时 |
+| 首次使用，或需要准备离线运行时（推荐） | [发行版离线包（offline）](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/tag/v0.1.19) | 选对应系统的一个包与 `SHA256SUMS` → 校验 → 全部解压 → 打开下表入口 → 选择 **1**，按检测结果继续 |
+| 路由器已有运行时，只需项目脚本与文档 | [发行版源码包（source）](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/tag/v0.1.19) | 选 `-source.zip` 或 `-source.tar.gz` 与 `SHA256SUMS` → 校验并解压 → 同样打开入口；该包不含运行时 |
 | 已有 Git，想保留本地仓库 | Git 克隆 | 按下方命令明确保存位置 → 打开克隆目录中的同一入口；无需再下载另一份项目包 |
 | 已有完整解压目录或克隆目录 | 复用现有目录 | 跳过获取，直接执行下方“打开并核实目录”；不同副本不要混用 |
 | 已创建本机桌面入口 | 复用桌面入口 | 打开 `Home Edge Bootstrap` → 入口核实登记目录；目录失效时重新选择并核实 → 选择 **1** 接续 |
@@ -35,9 +35,9 @@ Asuswrt-Merlin、ShellCrash/ShellClash 与 Mihomo 兼容运行时的华硕网关
 
 | 你的电脑系统 | 下载哪个包 | 解压后打开哪个文件 |
 |---|---|---|
-| Windows | [ZIP 启动包](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-offline.zip) | 双击 `start.cmd` |
-| macOS | [tar.gz 启动包](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-offline.tar.gz) | 双击 `start.command` |
-| Linux | [tar.gz 启动包](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.18/home-edge-bootstrap-v0.1.18-offline.tar.gz) | 打开 `start.sh`，可选择“在终端运行” |
+| Windows | [ZIP 启动包](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-offline.zip) | 双击 `start.cmd` |
+| macOS | [tar.gz 启动包](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-offline.tar.gz) | 双击 `start.command` |
+| Linux | [tar.gz 启动包](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-offline.tar.gz) | 打开 `start.sh`，可选择“在终端运行” |
 
 下载完在浏览器的下载记录中选择“在文件夹中显示”（Windows 常用 **Ctrl+J**），再**解压整个包**。可将解压文件夹保存在“文档”或自己的常用目录；不限定盘符、用户名或路径。不要在压缩包窗口内运行，也不要只取一个脚本。安装只需对应系统的一种包；校验文件和复制即用的校验步骤见 [发布说明](docs/zh-CN/RELEASE_NOTES.md)。
 
@@ -61,7 +61,7 @@ Windows PowerShell:
 $GitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($GitCommand) {
   $ProjectDirectory = Join-Path $env:USERPROFILE "home-edge-bootstrap"
-  & $GitCommand.Source clone --branch v0.1.18 --single-branch https://github.com/yiheng8023/home-edge-bootstrap-public.git $ProjectDirectory
+  & $GitCommand.Source clone --branch v0.1.19 --single-branch https://github.com/yiheng8023/home-edge-bootstrap-public.git $ProjectDirectory
   if ($? -and $LASTEXITCODE -eq 0) { & (Join-Path $ProjectDirectory "start.cmd") }
 } else {
   Write-Host "未找到 Git；请改用上方发行包下载方式。"
@@ -72,11 +72,11 @@ macOS / Linux:
 
 ```sh
 project_dir="$HOME/home-edge-bootstrap"
-git clone --branch v0.1.18 --single-branch https://github.com/yiheng8023/home-edge-bootstrap-public.git "$project_dir" &&
+git clone --branch v0.1.19 --single-branch https://github.com/yiheng8023/home-edge-bootstrap-public.git "$project_dir" &&
   sh "$project_dir/start.sh"
 ```
 
-克隆输出的目录就是项目位置；不需要先 `cd`。这里选择发行标签 `v0.1.18`，并非自动跟随开发分支；后续更新由你有意选择。电脑上已有项目不等于路由器已安装，实际安装状态仍由向导探测。
+克隆输出的目录就是项目位置；不需要先 `cd`。这里选择发行标签 `v0.1.19`，并非自动跟随开发分支；后续更新由你有意选择。电脑上已有项目不等于路由器已安装，实际安装状态仍由向导探测。
 
 ### 以后从固定入口进入
 
@@ -127,7 +127,7 @@ sh scripts/doctor.sh
 
 订阅刷新与线路自愈的权限分开。刷新验证节点变更、保留已选节点，并在准备期间选择发生变化时取消；它不替你判断哪个节点适合某项业务。低延迟和 `[AI]` 标签都不能保证应用可用。
 
-自愈保留可达的当前路线。允许实写后，可在探测失败或显式地区约束不满足时，为明确受管的主选择器做故障切换。用 **准确且可写的选择器名称**设置 `HEAL_GROUP` 来限定权限；指定组不存在或不可写时停止。自动主组发现排除含中文“手动”或英文单词 `Manual` 的名字；显式指定这样的组，即表示有意授权自动管理它。嵌套切换默认关闭，角色策略另有启用与匹配控制；这些显式功能仍可能授权主组之外的变更。每次切换及补偿回滚前重新核对当前选择和候选成员，发现计划变化就取消。控制器没有已确认的原子比较交换 API，所以这不能消除读取到写入间的短竞态及同值 ABA。
+`HEAL_GROUP` 限定要管理的**准确且可写的选择器名称**，指定组不可写或不存在时停止。自动发现跳过含“手动”或英文单词 `Manual` 的组。启用[主线路质量检查](docs/zh-CN/SERVICE_ROUTING.md#主线路质量检查)后，先确认当前线路连续异常，再隔离检查候选的业务响应和下载速度。切换后重新验证，失败时核对选择再回退。质量模式保护手动组及 `pinned_routes`，旧版可达性模式仍允许显式指定手动组。普通受管成员需加入固定名单才能长期保持。控制器缺少原子比较交换，最后一次读取与写入之间的改选或同值 ABA 仍可能无法识别。
 
 当前 Merlin 参考适配器的现场覆盖设置位于 `/jffs/home-edge-bootstrap-state/policy.local`。如果其他组要保持人工控制，应保留嵌套切换关闭并关闭角色修改。本地源码、登记桌面入口、设备项目文件、活跃 helper 和实际加载规则是不同状态：只更新有差异的一层，并逐层验证。README 或 Git 提交变化本身不要求重装路由器；仅项目刷新保留运行时／内核载荷，但可能改变受管集成与配置，应用前应预览并保留恢复材料。
 

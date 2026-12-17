@@ -2,6 +2,38 @@
 
 [English](../RELEASE_NOTES.md) · [首页](../../README.zh-CN.md)
 
+## v0.1.19（2026-12-17）
+
+- **同时检查业务和下载。** 质量模式下，候选线路需要通过业务检查和下载门槛。当前主线路健康时保持原选择，默认每小时抽测 128 KiB，30 天样本约 90 MiB，另计协议开销和异常复核。默认资源只反映一条路径，可按常用业务更换公开检查目标。
+- **先隔离测试，再切换。** 同一出口连续两次异常后，每轮最多隔离测试三个候选。替换慢线路还需有明显提速。失败出口默认冷却 30 分钟，其他组指向同一出口时也会跳过。
+- **保留手动控制。** 可按名称固定线路。切换后用相同标准复核，失败时只在选择仍符合本次计划的情况下回退。独立客户端代理与各业务专用组仍由各自的配置控制。
+- **升级已有安装。** 一起更新项目脚本、定时入口和 yamlbridge。三种模式 `auto`、`required` 和 `off` 见[主线路质量检查](SERVICE_ROUTING.md#主线路质量检查)。若无法隔离测量时必须保留当前选择，请使用 `required`。离线运行组件沿用 Mihomo v1.19.35 和 ShellCrash 1.9.4。
+- 并行运行引导测试时各用独立的临时日志，保留操作人员的审计日志。
+
+| Download | Purpose / GitHub label |
+|---|---|
+| [`home-edge-bootstrap-v0.1.19-offline.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-offline.zip) | Windows offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.19-offline.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-offline.tar.gz) | macOS/Linux offline package - runtime included |
+| [`home-edge-bootstrap-v0.1.19-source.zip`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-source.zip) | Windows source-only package - runtime not included |
+| [`home-edge-bootstrap-v0.1.19-source.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/home-edge-bootstrap-v0.1.19-source.tar.gz) | macOS/Linux source-only package - runtime not included |
+| [`SHA256SUMS`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/SHA256SUMS) | Checksums - download with one selected package |
+| [`RELEASE-MANIFEST.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/RELEASE-MANIFEST.json) | Release manifest - provenance and audit |
+| [`SBOM.spdx.json`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/SBOM.spdx.json) | SPDX SBOM - audit |
+| [`mihomo-v1.19.35-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/mihomo-v1.19.35-source-complete.tar.gz) | Mihomo complete source - not required for installation |
+| [`shellcrash-1.9.4-source-complete.tar.gz`](https://github.com/yiheng8023/home-edge-bootstrap-public/releases/download/v0.1.19/shellcrash-1.9.4-source-complete.tar.gz) | ShellCrash complete source - not required for installation |
+
+| Filename | GitHub label |
+|---|---|
+| `home-edge-bootstrap-v0.1.19-offline.zip` | `Windows offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.19-offline.tar.gz` | `macOS/Linux offline package - runtime included` |
+| `home-edge-bootstrap-v0.1.19-source.zip` | `Windows source-only package - runtime not included` |
+| `home-edge-bootstrap-v0.1.19-source.tar.gz` | `macOS/Linux source-only package - runtime not included` |
+| `SHA256SUMS` | `Checksums - download with one selected package` |
+| `RELEASE-MANIFEST.json` | `Release manifest - provenance and audit` |
+| `SBOM.spdx.json` | `SPDX SBOM - audit` |
+| `mihomo-v1.19.35-source-complete.tar.gz` | `Mihomo complete source - not required for installation` |
+| `shellcrash-1.9.4-source-complete.tar.gz` | `ShellCrash complete source - not required for installation` |
+
 ## v0.1.18（2026-12-17）
 
 - **单独检查 Antigravity。** 可逐项核对七个接口的持久和运行规则。指定地区后才能预览整组分流，应用前会提示共享接口的影响。已符合偏好的同地区组在当前路径健康时保留，备用成员暂时离线不会导致建议固定单个节点。
